@@ -1,0 +1,63 @@
+import cookieParser from 'cookie-parser';
+import express from 'express';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { authRouter } from './routes/auth.js';
+import { examsRouter } from './routes/exams.js';
+import { filesRouter } from './routes/files.js';
+import { peopleRouter } from './routes/people.js';
+import { scheduleRouter } from './routes/schedule.js';
+import { submissionsRouter } from './routes/submissions.js';
+import { subjectsRouter } from './routes/subjects.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT ?? 3847);
+const HOST = process.env.HOST ?? '0.0.0.0';
+
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '1mb' }));
+app.use(cookieParser());
+
+// Health endpoint
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, time: new Date().toISOString() });
+});
+
+// API routes
+app.use('/api/auth', authRouter);
+app.use('/api/schedule', scheduleRouter);
+app.use('/api/exams', examsRouter);
+app.use('/api/subjects', subjectsRouter);
+app.use('/api/files', filesRouter);
+app.use('/api/submissions', submissionsRouter);
+app.use('/api/people', peopleRouter);
+
+// Serve built PWA frontend in production mode
+const distDir = path.resolve(__dirname, '../../dist');
+if (process.env.NODE_ENV === 'production' && fs.existsSync(distDir)) {
+  app.use(express.static(distDir));
+  app.get('*', (_req, res) => {
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
+function getLanIp(): string | null {
+  const nets = os.networkInterfaces();
+  for (const list of Object.values(nets)) {
+    for (const net of list ?? []) {
+      if (net.family === 'IPv4' && !net.internal) return net.address;
+    }
+  }
+  return null;
+}
+
+app.listen(PORT, HOST, () => {
+  const lan = getLanIp();
+  console.log(`\n🎓 mendelu-reis proxy běží na http://localhost:${PORT}`);
+  if (lan) {
+    console.log(`📱 V lokální síti (pro mobil/PWA): http://${lan}:${PORT}`);
+  }
+});

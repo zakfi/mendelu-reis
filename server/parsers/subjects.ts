@@ -1,0 +1,427 @@
+import type {
+  CompletionType,
+  ContinuousSheet,
+  ETestResult,
+  ObligationType,
+  PassRateRow,
+  PeriodOption,
+  StudyOverviewStats,
+  SubjectRow,
+  SyllabusInfo,
+} from '../../shared/types.js';
+import { IS_ORIGIN } from '../isClient.js';
+import {
+  cellAt,
+  loadHtml,
+  multilineText,
+  norm,
+  paramFromUrl,
+  parseNumber,
+  readTables,
+} from './html.js';
+
+function parseCompletion(code: string): CompletionType {
+  const c = norm(code).toLowerCase();
+  if (c === 'zk' || c.includes('zkouš')) return 'zk';
+  if (c === 'záp' || c === 'zap' || c.includes('zápoč')) return 'zap';
+  if (c === 'kz' || c === 'klz' || c.includes('klasif')) return 'kz';
+  if (c === 'zak') return 'zak';
+  return 'other';
+}
+
+function parseObligation(label: string): ObligationType {
+  const l = norm(label).toLowerCase();
+  if (l === 'povinný' || l === 'p') return 'povinny';
+  if (l.includes('povinně volitelný') || l === 'pv') return 'povinne-volitelny';
+  if (l === 'volitelný' || l === 'v') return 'volitelny';
+  return 'unknown';
+}
+
+function extractLetterGrade(result: string): string | null {
+  const m = result.match(/\(([A-F])\)/i) ?? result.match(/\b([A-F])\b/);
+  return m ? m[1].toUpperCase() : null;
+}
+
+/**
+ * Parses `/auth/student/pruchod_studiem.pl` (e-index)
+ */
+export function parseEindex(html: string): {
+  period: string;
+  study: string;
+  periods: PeriodOption[];
+  rows: SubjectRow[];
+  periodEnrolled: number | null;
+  periodObtained: number | null;
+  periodAverage: number | null;
+} {
+  const $ = loadHtml(html);
+  const titulek = norm($('#titulek').text());
+  const periodMatch = titulek.match(/období\s*[–-]\s*([^\n|]+)/i);
+  const period = periodMatch ? norm(periodMatch[1]) : '';
+  const study = norm($('.user-info .ident').text());
+
+  // Available periods from select[name="obdobi"] or links
+  const periods: PeriodOption[] = [];
+  $('select[name="obdobi"] option, select[name="vyber"] option').each((_, opt) => {
+    const val = $(opt).attr('value');
+    const label = norm($(opt).text());
+    if (val && /^\d+$/.test(val) && label) {
+      periods.push({ id: val, label, active: Boolean($(opt).attr('selected')) });
+    }
+  });
+
+  const tables = readTables($);
+  const tbl = tables.find(
+    (t) =>
+      (t.col('Předmět') >= 0 || t.col('Název předmětu') >= 0) &&
+      (t.col('Kód') >= 0 || t.colMatching(/Ukončení|Výsledek|Hodnocení/i) >= 0)
+  );
+
+  const rows: SubjectRow[] = [];
+  if (tbl) {
+    const colKod = tbl.col('Kód');
+    const colPredmet = tbl.col('Předmět') >= 0 ? tbl.col('Předmět') : tbl.col('Název předmětu');
+    const colPovinnost = tbl.colMatching(/Povinnost|Statut/i);
+    const colUkonceni = tbl.colMatching(/Ukončení|Způsob/i);
+    const colPokus = tbl.colMatching(/Pokus|Termín/i);
+    const colVysledek = tbl.colMatching(/Výsledek|Známka|Hodnocení/i);
+    const colDatum = tbl.colMatching(/Datum/i);
+    const colKredity = tbl.colMatching(/Získané kredity|Kredity/i);
+    const colKredityZaps = tbl.colMatching(/Zapsané kredity|Kredit/i);
+
+    for (const row of tbl.rows) {
+      const subjCell = cellAt(row, colPredmet);
+      if (!subjCell) continue;
+      const link = subjCell.find('a[href*="predmet="]').first();
+      const id =
+        paramFromUrl(link.attr('href'), 'predmet') ??
+        paramFromUrl(row.find('a[href*="predmet="]').first().attr('href'), 'predmet') ??
+        '';
+      const name = norm(link.text()) || norm(subjCell.text());
+      if (!name || /^celkem$/i.test(name)) continue;
+
+      const code = norm(cellAt(row, colKod)?.text());
+      const obligationLabel = norm(cellAt(row, colPovinnost)?.text());
+      const completionCode = norm(cellAt(row, colUkonceni)?.text());
+      const attempt = parseNumber(cellAt(row, colPokus)?.text());
+      const result = norm(cellAt(row, colVysledek)?.text());
+      const resultDate = norm(cellAt(row, colDatum)?.text());
+      const creditsObtained = parseNumber(cellAt(row, colKredity)?.text());
+      const creditsExpected =
+        colKredityZaps >= 0 && colKredityZaps !== colKredity
+          ? parseNumber(cellAt(row, colKredityZaps)?.text())
+          : creditsObtained;
+
+      rows.push({
+        id: id || code || name,
+        code,
+        name,
+        obligation: parseObligation(obligationLabel),
+        obligationLabel: obligationLabel || 'Předmět',
+        completionCode: completionCode || 'zk',
+        completion: parseCompletion(completionCode),
+        attempt,
+        result,
+        grade: extractLetterGrade(result),
+        resultDate,
+        creditsObtained,
+        creditsExpected,
+        folderId: null,
+        hasContinuous: false,
+        hasTests: false,
+        hasAutoGrade: false,
+        autoGradeAkce: null,
+        attendanceSummary: '',
+      });
+    }
+  }
+
+  // Extract summary stats from text (zapsaných kreditů / získaných kreditů / vážený průměr)
+  const pageText = norm($('#stranka').text() || $.root().text());
+  const enrolledM = pageText.match(/zapsan(?:ých|o)\s+kredit[ůu]?:?\s*(\d+(?:[.,]\d+)?)/i);
+  const obtainedM = pageText.match(/získan(?:ých|o)\s+kredit[ůu]?:?\s*(\d+(?:[.,]\d+)?)/i);
+  const avgM = pageText.match(/(?:studijní|vážený)\s+průměr:?\s*(\d+(?:[.,]\d+)?)/i);
+
+  return {
+    period,
+    study,
+    periods,
+    rows,
+    periodEnrolled: enrolledM ? parseNumber(enrolledM[1]) : null,
+    periodObtained: obtainedM ? parseNumber(obtainedM[1]) : null,
+    periodAverage: avgM ? parseNumber(avgM[1]) : null,
+  };
+}
+
+/**
+ * Parses `/auth/student/studium.pl` (study summary metadata)
+ */
+export function parseStudyOverview(html: string): Partial<StudyOverviewStats> {
+  const $ = loadHtml(html);
+  const kv: Record<string, string> = {};
+  $('table tr').each((_, tr) => {
+    const cells = $(tr).children('td, th');
+    if (cells.length >= 2) {
+      const k = norm(cells.eq(0).text()).replace(/:$/, '').toLowerCase();
+      const v = norm(cells.eq(1).text());
+      if (k && v && !kv[k]) kv[k] = v;
+    }
+  });
+
+  const pick = (re: RegExp) => Object.entries(kv).find(([k]) => re.test(k))?.[1] ?? '';
+
+  const totalCreditsText = pick(/počet zapsaných.*získaných kreditů/i);
+  const splitNums = totalCreditsText.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)/);
+
+  return {
+    studyType: pick(/^typ studia/i),
+    programme: pick(/^program/i),
+    form: pick(/^forma/i),
+    state: pick(/^stav studia/i),
+    creditsRequired: parseNumber(pick(/nutný počet kreditů/i)),
+    creditsEnrolledTotal: splitNums
+      ? parseNumber(splitNums[1])
+      : parseNumber(pick(/zapsaných kreditů za celé/i)),
+    creditsObtainedTotal: splitNums
+      ? parseNumber(splitNums[2])
+      : parseNumber(pick(/získaných kreditů za celé/i)),
+  };
+}
+
+export interface ListSubjectLinks {
+  subjectId: string;
+  folderId: string | null;
+  hasContinuous: boolean;
+  hasTests: boolean;
+  hasAutoGrade: boolean;
+  autoGradeAkce: string | null;
+  attendanceSummary: string;
+}
+
+/**
+ * Parses `/auth/student/list.pl` (Student's notebook: attendance, continuous grading, e-tests, folder links)
+ */
+export function parseStudentListLinks(html: string): Map<string, ListSubjectLinks> {
+  const $ = loadHtml(html);
+  const map = new Map<string, ListSubjectLinks>();
+
+  $('table tr').each((_, tr) => {
+    const $tr = $(tr);
+    let subjectId = '';
+    let folderId: string | null = null;
+    let hasContinuous = false;
+    let hasTests = false;
+    let hasAutoGrade = false;
+    let autoGradeAkce: string | null = null;
+
+    $tr.find('a[href]').each((__, a) => {
+      const href = $(a).attr('href') ?? '';
+      const pId = paramFromUrl(href, 'predmet');
+      if (pId && !subjectId) subjectId = pId;
+
+      if (href.includes('prubezne=1')) hasContinuous = true;
+      if (href.includes('test=1')) hasTests = true;
+      if (href.includes('automaticke=1')) {
+        hasAutoGrade = true;
+        autoGradeAkce = paramFromUrl(href, 'akce');
+      }
+      if (href.includes('dok_server/slozka.pl')) {
+        const fid = paramFromUrl(href, 'id');
+        if (fid) folderId = fid;
+      }
+    });
+
+    if (!subjectId) return;
+
+    // Count attendance icons if present
+    let present = 0;
+    let absent = 0;
+    $tr.find('[data-sysid]').each((__, icon) => {
+      const id = icon.attribs?.['data-sysid'] ?? '';
+      if (id.includes('doch-pritomen')) present++;
+      if (id.includes('doch-nepritomen')) absent++;
+    });
+    const attendanceSummary =
+      present + absent > 0 ? `Přítomen ${present}×${absent > 0 ? `, nepřítomen ${absent}×` : ''}` : '';
+
+    const prev = map.get(subjectId);
+    map.set(subjectId, {
+      subjectId,
+      folderId: folderId ?? prev?.folderId ?? null,
+      hasContinuous: hasContinuous || Boolean(prev?.hasContinuous),
+      hasTests: hasTests || Boolean(prev?.hasTests),
+      hasAutoGrade: hasAutoGrade || Boolean(prev?.hasAutoGrade),
+      autoGradeAkce: autoGradeAkce ?? prev?.autoGradeAkce ?? null,
+      attendanceSummary: attendanceSummary || prev?.attendanceSummary || '',
+    });
+  });
+
+  return map;
+}
+
+/**
+ * Parses `/auth/student/list.pl?predmet=<ID>;prubezne=1;lang=cz`
+ */
+export function parseContinuousAssessment(html: string): ContinuousSheet[] {
+  const $ = loadHtml(html);
+  const root = $('#stranka').length ? $('#stranka') : $('body');
+  const sheets: ContinuousSheet[] = [];
+
+  let currentSection = 'Průběžné hodnocení';
+  let currentTitle = '';
+
+  // Walk direct elements inside main content to collect sections, titles, tables, empty notes
+  const nodes = root.find('big, b, table, p, div.uis_msg');
+  const seenTables = new Set<unknown>();
+
+  nodes.each((_, node) => {
+    const tag = node.tagName?.toLowerCase();
+    const $node = $(node);
+
+    if (tag === 'big') {
+      const t = norm($node.text());
+      if (t) currentSection = t;
+      return;
+    }
+
+    if (tag === 'b' && !$node.closest('table').length && !$node.closest('big').length) {
+      const t = norm($node.text());
+      if (t && t.length > 2) {
+        currentTitle = t;
+      }
+      return;
+    }
+
+    if (tag === 'table') {
+      if (seenTables.has(node) || $node.hasClass('portal_menu')) return;
+      seenTables.add(node);
+
+      const headers: string[] = [];
+      const rows: string[][] = [];
+      $node.find('tr').each((idx, tr) => {
+        const $tr = $(tr);
+        const cells: string[] = [];
+        $tr.children('th, td').each((__, c) => {
+          cells.push(norm($(c).text()));
+        });
+        if (!cells.length) return;
+        if (idx === 0 || $tr.find('th').length > 0 || $tr.hasClass('zahlavi')) {
+          if (headers.length === 0) headers.push(...cells);
+        } else {
+          rows.push(cells);
+        }
+      });
+
+      if (headers.length > 0 || rows.length > 0) {
+        sheets.push({
+          section: currentSection,
+          title: currentTitle || 'Arch hodnocení',
+          headers,
+          rows,
+        });
+      }
+    }
+  });
+
+  return sheets;
+}
+
+/**
+ * Parses `/auth/student/list.pl?predmet=<ID>;test=1;lang=cz`
+ */
+export function parseETests(html: string): ETestResult[] {
+  const $ = loadHtml(html);
+  const tables = readTables($);
+  const tbl = tables.find(
+    (t) => t.colMatching(/Název testu/i) >= 0 || t.colMatching(/Dosaženo bodů/i) >= 0
+  );
+  if (!tbl) return [];
+
+  const colName = tbl.colMatching(/Název/i);
+  const colPts = tbl.colMatching(/Dosaženo/i);
+  const colMax = tbl.colMatching(/Max/i);
+  const colInterp = tbl.colMatching(/interpretac/i);
+  const colRate = tbl.colMatching(/Úspěšnost/i);
+  const colSub = tbl.colMatching(/Odevzdáno/i);
+  const colMgr = tbl.colMatching(/Správce/i);
+
+  return tbl.rows
+    .map((row) => ({
+      name: norm(cellAt(row, colName)?.text()),
+      points: norm(cellAt(row, colPts)?.text()),
+      maxPoints: norm(cellAt(row, colMax)?.text()),
+      interpretation: norm(cellAt(row, colInterp)?.text()),
+      successRate: norm(cellAt(row, colRate)?.text()),
+      submittedAt: norm(cellAt(row, colSub)?.text()),
+      manager: norm(cellAt(row, colMgr)?.text()),
+    }))
+    .filter((t) => Boolean(t.name));
+}
+
+/**
+ * Parses `/auth/katalog/syllabus.pl?predmet=<ID>;lang=cz`
+ */
+export function parseSyllabus(html: string, subjectId: string): SyllabusInfo {
+  const $ = loadHtml(html);
+  const kv: Record<string, string> = {};
+
+  $('table tr').each((_, tr) => {
+    const cells = $(tr).children('td, th');
+    if (cells.length >= 2) {
+      const k = norm(cells.eq(0).text()).replace(/:$/, '').toLowerCase();
+      const v = multilineText($, cells.eq(1));
+      if (k && v && !kv[k]) kv[k] = v;
+    }
+  });
+
+  const pick = (...patterns: RegExp[]) => {
+    for (const p of patterns) {
+      const hit = Object.entries(kv).find(([k]) => p.test(k));
+      if (hit) return hit[1];
+    }
+    return '';
+  };
+
+  const titleText = norm($('h1, h2, #titulek').first().text());
+  const teachersRaw = pick(/vyučující|přednášející|cvičící/i);
+  const teachers = teachersRaw
+    ? teachersRaw.split(/[\n,]+/).map(norm).filter(Boolean)
+    : [];
+
+  return {
+    code: pick(/^kód/i),
+    name: pick(/^název předmětu|^předmět/i) || titleText,
+    credits: pick(/kredit/i),
+    completion: pick(/ukončení|způsob zakončení/i),
+    garant: pick(/garant/i),
+    teachers,
+    annotation: pick(/anotace|charakteristika|obsah předmětu/i),
+    objectives: pick(/cíl předmětu|cíle|výsledky učení/i),
+    requirements: pick(/požadavky|podmínky ukončení|hodnocení/i),
+    literature: pick(/literatura/i),
+    isUrl: `${IS_ORIGIN}/auth/katalog/syllabus.pl?predmet=${encodeURIComponent(subjectId)};lang=cz`,
+  };
+}
+
+/**
+ * Parses `/auth/student/hodnoceni.pl?...;predmet=<ID>;lang=cz`
+ */
+export function parsePassRate(html: string): { headers: string[]; rows: PassRateRow[] } | null {
+  const $ = loadHtml(html);
+  const tables = readTables($);
+  const tbl = tables.find((t) => t.col('Termín') >= 0);
+  if (!tbl || tbl.rows.length === 0) return null;
+
+  const rows: PassRateRow[] = tbl.rows.map((row) => {
+    const values: Record<string, string> = {};
+    let term = '';
+    tbl.headers.forEach((h, i) => {
+      const val = norm(cellAt(row, i)?.text());
+      if (i === tbl.col('Termín')) term = val;
+      else values[h] = val;
+    });
+    return { term, values };
+  });
+
+  return { headers: tbl.headers.filter((h) => h !== 'Termín'), rows };
+}

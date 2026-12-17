@@ -1,0 +1,251 @@
+import { describe, expect, it } from 'vitest';
+import { assertReadOnlyIsUrl, ensureLangCz, isLoginHtml, UnsafeIsUrlError } from '../server/isClient.js';
+import { parseMojeStudium } from '../server/parsers/auth.js';
+import { parseExamDetail, parseExamListTab1 } from '../server/parsers/exams.js';
+import { parseFolderPage } from '../server/parsers/files.js';
+import { parsePeopleSearch, parsePersonProfile } from '../server/parsers/people.js';
+import { generateScheduleIcs, parseScheduleList, parseTeachingWeeks } from '../server/parsers/schedule.js';
+import { parseContinuousAssessment, parseEindex, parseETests, parseSyllabus } from '../server/parsers/subjects.js';
+import { parseSubmissions } from '../server/parsers/submissions.js';
+
+describe('isClient safety & helpers', () => {
+  it('enforces lang=cz on IS paths', () => {
+    expect(ensureLangCz('/auth/student/moje_studium.pl')).toBe(
+      'https://is.mendelu.cz/auth/student/moje_studium.pl?lang=cz'
+    );
+    expect(ensureLangCz('/auth/student/list.pl?studium=123;lang=en')).toBe(
+      'https://is.mendelu.cz/auth/student/list.pl?studium=123;lang=cz'
+    );
+  });
+
+  it('blocks mutating GET urls in read-only fetcher', () => {
+    expect(() =>
+      assertReadOnlyIsUrl('https://is.mendelu.cz/auth/student/terminy_seznam.pl?termin=12;prihlasit_ihned=1')
+    ).toThrow(UnsafeIsUrlError);
+    expect(() =>
+      assertReadOnlyIsUrl('https://is.mendelu.cz/auth/student/terminy_seznam.pl?termin=12;odhlasit_ihned=1')
+    ).toThrow(UnsafeIsUrlError);
+    expect(() =>
+      assertReadOnlyIsUrl('https://is.mendelu.cz/auth/student/list.pl?predmet_e=12;email_on=1')
+    ).toThrow(UnsafeIsUrlError);
+    expect(() => assertReadOnlyIsUrl('https://evil.example.com/auth/')).toThrow(UnsafeIsUrlError);
+  });
+
+  it('detects IS login HTML on expired session', () => {
+    expect(isLoginHtml('<form action="/system/login.pl"><input name="credential_1" /></form>')).toBe(true);
+    expect(isLoginHtml('<title>Portál studenta</title>')).toBe(false);
+  });
+});
+
+describe('HTML parsers for IS MENDELU', () => {
+  it('parses moje_studium.pl identity and active study', () => {
+    const html = `
+      <div class="user-info">
+        <a href="/auth/lide/clovek.pl?id=123456">Jan Testovací</a>
+        <div class="ident">PEF B-OAI prez [sem 3, roč 2]</div>
+      </div>
+      <div id="titulek">Portál studenta období – ZS 2026/2027 - PEF</div>
+      <table>
+        <thead><tr><th>Zvolit</th><th>Fakulta</th><th>Studium</th><th>Stav studia</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><a href="/auth/student/studium.pl?studium=654321;obdobi=245">Zvolit</a></td>
+            <td>PEF</td>
+            <td>Otevřená informatika</td>
+            <td><span data-sysid="stav-aktivni"></span>Aktivní</td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+    const user = parseMojeStudium(html, 'xtest');
+    expect(user.personId).toBe('123456');
+    expect(user.name).toBe('Jan Testovací');
+    expect(user.activeStudy.studiumId).toBe('654321');
+    expect(user.activeStudy.obdobiId).toBe('245');
+    expect(user.studies).toHaveLength(1);
+  });
+
+  it('parses schedule dated list (typ_vypisu=konani) and generates .ics', () => {
+    const html = `
+      <div>Platnost: 21. 9. 2026 - 20. 12. 2026 Poslední změna: 14. 12. 2026 09:00</div>
+      <table id="tmtab_1">
+        <tr class="zahlavi">
+          <th>Den</th><th>Od</th><th>Do</th><th>Předmět</th><th>Kód</th><th>Fak.</th>
+          <th>Akce</th><th>Místnost</th><th>Vyučující</th><th>Omezení</th><th>Kapacita</th>
+        </tr>
+        <tr>
+          <td>Po 14.12.2026</td><td>9.00</td><td>10.50</td>
+          <td><a href="/auth/katalog/syllabus.pl?predmet=101">Algoritmizace</a></td>
+          <td>EBC-ALG</td><td>PEF</td><td>Přednáška</td>
+          <td><a href="/auth/mistnosti/?zobrazit_mistnost=Q01">Q01</a></td>
+          <td><i><a href="/auth/lide/clovek.pl?id=501">Dvořák P.</a></i></td>
+          <td>2b-oi1</td><td>80/100</td>
+        </tr>
+      </table>
+    `;
+    const parsed = parseScheduleList(html);
+    expect(parsed.events).toHaveLength(1);
+    expect(parsed.events[0]).toMatchObject({
+      date: '2026-12-14',
+      startTime: '09:00',
+      endTime: '10:50',
+      subjectId: '101',
+      subjectCode: 'EBC-ALG',
+      type: 'lecture',
+      room: 'Q01',
+      teacherId: '501',
+    });
+
+    const ics = generateScheduleIcs(parsed.events);
+    expect(ics).toContain('BEGIN:VCALENDAR');
+    expect(ics).toContain('DTSTART;TZID=Europe/Prague:20261214T090000');
+    expect(ics).toContain('LOCATION:Q01');
+  });
+
+  it('parses teaching weeks', () => {
+    const html = `
+      <div id="stranka">
+        Období: ZS 2026/2027 - PEF, 21. 9. 2026 - 20. 12. 2026
+        <table>
+          <tr class="zahlavi"><th>Číslo týdne</th><th>Od</th><th>Do</th><th>Kalendářní týden</th></tr>
+          <tr><td>13. týden</td><td>14.12.2026</td><td>20.12.2026</td><td>lichý</td></tr>
+        </table>
+      </div>
+    `;
+    const { weeks } = parseTeachingWeeks(html);
+    expect(weeks).toHaveLength(1);
+    expect(weeks[0]).toMatchObject({ weekNumber: 13, from: '2026-12-14', to: '2026-12-20', parity: 'odd' });
+  });
+
+  it('parses exam sections and validated one-click links', () => {
+    const html = `
+      <h3>Kde jsem přihlášen?</h3>
+      <table>
+        <tr class="zahlavi">
+          <th>Poř.</th><th>Kód</th><th>Předmět</th><th>Období</th><th>Datum termínu</th>
+          <th>Kde</th><th>Druh (forma)</th><th>Vypsal</th><th>Přihlášeno</th><th>Typ termínu</th>
+          <th>Přihlašování od/do, Odhlašování do</th><th>Info</th><th>Odhlásit</th>
+        </tr>
+        <tr>
+          <td>1</td><td>EBC-DBS</td><td><a href="/auth/katalog/syllabus.pl?predmet=102">Databázové systémy</a></td>
+          <td>ZS 2026</td><td>18.12.2026 15:00 (pá)</td><td>Q01 (ČP)</td><td>zkouška</td>
+          <td>Procházková E.</td><td>42/60</td>
+          <td><span data-sysid="termin-radny"></span></td>
+          <td>01.12.2026 08:00<br/>17.12.2026 12:00<br/>17.12.2026 12:00</td>
+          <td><a href="terminy_info.pl?termin=555">Info</a></td>
+          <td><a href="terminy_seznam.pl?termin=555;odhlasit_ihned=1">Odhlásit</a></td>
+        </tr>
+      </table>
+      <h3>Kam se mohu přihlásit?</h3>
+      <table>
+        <tr class="zahlavi">
+          <th>Poř.</th><th>Stav</th><th>Kód</th><th>Předmět</th><th>Datum termínu</th>
+          <th>Kde</th><th>Druh (forma)</th><th>Vypsal</th><th>Přihlášeno</th><th>Typ termínu</th>
+          <th>Přihlašování od/do, Odhlašování do</th><th>Přihlásit</th>
+        </tr>
+        <tr>
+          <td>1</td><td><span data-sysid="termin-nevhodny"></span></td><td>EBC-ALG</td>
+          <td>Algoritmizace</td><td>21.12.2026 09:00 (po)</td><td>Q02</td><td>zkouška</td>
+          <td>Dvořák P.</td><td>18/40</td><td><span data-sysid="termin-radny"></span></td>
+          <td>01.12.2026 08:00<br/>20.12.2026 18:00<br/>20.12.2026 18:00</td>
+          <td><a href="terminy_seznam.pl?termin=556;prihlasit_ihned=1">Přihlásit</a></td>
+        </tr>
+      </table>
+    `;
+    const res = parseExamListTab1(html, '654321', '245');
+    expect(res.registered).toHaveLength(1);
+    expect(res.registered[0].oneClick?.action).toBe('unregister');
+    expect(res.registered[0].registeredCount).toBe(42);
+    expect(res.registered[0].capacity).toBe(60);
+
+    expect(res.available).toHaveLength(1);
+    expect(res.available[0].clash).toBe(true);
+    expect(res.available[0].oneClick?.action).toBe('register');
+  });
+
+  it('parses exam detail, e-index, continuous points, e-tests, syllabus, files, submissions & people', () => {
+    const detail = parseExamDetail(
+      '<table><tr><td>Předmět:</td><td>EBC-ALG</td></tr><tr><td>Délka:</td><td>90 min</td></tr><tr><td>Poznámka:</td><td>S sebou ISIC</td></tr></table>',
+      '556'
+    );
+    expect(detail.duration).toBe('90 min');
+    expect(detail.note).toBe('S sebou ISIC');
+
+    const eindex = parseEindex(`
+      <div id="stranka">
+        Zapsaných kreditů: 30, Získaných kreditů: 12, Studijní průměr: 1,50
+        <table>
+          <tr class="zahlavi"><th>Kód</th><th>Předmět</th><th>Povinnost</th><th>Ukončení</th><th>Výsledek</th><th>Získané kredity</th></tr>
+          <tr><td>EBC-WEB</td><td><a href="?predmet=103">Webové aplikace</a></td><td>povinný</td><td>zk</td><td>výborně (A)</td><td>6</td></tr>
+        </table>
+      </div>
+    `);
+    expect(eindex.rows).toHaveLength(1);
+    expect(eindex.rows[0].grade).toBe('A');
+    expect(eindex.periodAverage).toBe(1.5);
+
+    const cont = parseContinuousAssessment(`
+      <div id="stranka">
+        <big><b>Archy ze cvičení</b></big>
+        <b>Body 1</b>
+        <table><tr><th>Úloha 1</th><th>Součet</th></tr><tr><td>8</td><td>8</td></tr></table>
+      </div>
+    `);
+    expect(cont).toHaveLength(1);
+    expect(cont[0].rows[0]).toEqual(['8', '8']);
+
+    const tests = parseETests(`
+      <table>
+        <tr class="zahlavi"><th>Název testu</th><th>Dosaženo bodů</th><th>Max. bodů</th><th>Úspěšnost</th></tr>
+        <tr><td>Test 1</td><td>18</td><td>20</td><td>90 %</td></tr>
+      </table>
+    `);
+    expect(tests[0].points).toBe('18');
+
+    const syl = parseSyllabus(
+      '<table><tr><td>Garant:</td><td>doc. Dvořák</td></tr><tr><td>Anotace:</td><td>Obsah kurzu</td></tr></table>',
+      '101'
+    );
+    expect(syl.garant).toBe('doc. Dvořák');
+
+    const folder = parseFolderPage(`
+      <h1>EBC-ALG</h1>
+      <a href="slozka.pl?ds=1;id=888">Přednášky</a>
+      <table>
+        <tr class="zahlavi"><th>Název</th><th>Komentář</th><th>Vložil</th><th>Datum dokumentu</th><th>Modifikace</th><th>Soubor</th></tr>
+        <tr>
+          <td>Prednaska_01.pdf</td><td>Úvod</td><td>Dvořák</td><td>22.09.2026</td><td>22.09.2026</td>
+          <td><a href="slozka.pl?download=999"><span data-mime="pdf"></span></a></td>
+        </tr>
+      </table>
+    `, '701');
+    expect(folder.subfolders).toEqual([{ id: '888', name: 'Přednášky' }]);
+    expect(folder.files[0].mimeType).toBe('pdf');
+    expect(folder.files[0].downloadPath).toBe('/auth/dok_server/slozka.pl?download=999');
+
+    const subs = parseSubmissions(`
+      <h3>Kam mohu odevzdávat</h3>
+      <table>
+        <tr class="zahlavi"><th>Název předmětu</th><th>Název</th><th>Dokdy</th><th>Vkládat soubory</th></tr>
+        <tr><td>EBC-DBS</td><td>Projekt</td><td>20.12.2026 23:59</td><td><a href="odevzdavarny_odevzdani.pl?odevzdavarna=77">Odevzdat</a></td></tr>
+      </table>
+    `);
+    expect(subs.open).toHaveLength(1);
+    expect(subs.open[0].id).toBe('77');
+
+    const people = parsePeopleSearch(`
+      <table>
+        <tr class="zahlavi"><th>Jméno</th><th>Pracoviště</th></tr>
+        <tr><td><a href="clovek.pl?id=501">doc. Petr Dvořák</a></td><td>PEF</td></tr>
+      </table>
+    `);
+    expect(people[0].id).toBe('501');
+
+    const person = parsePersonProfile(
+      '<h1>doc. Petr Dvořák</h1><table><tr><td>E-mail:</td><td><a href="mailto:dvorak@mendelu.cz">dvorak@mendelu.cz</a></td></tr><tr><td>Místnost:</td><td>Q3.14</td></tr></table>',
+      '501'
+    );
+    expect(person.email).toBe('dvorak@mendelu.cz');
+    expect(person.teamsUrl).toContain('dvorak%40mendelu.cz');
+  });
+});
