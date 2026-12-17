@@ -75,8 +75,11 @@ export function getSession(req: Request): ProxySession | null {
 }
 
 export function setSessionCookie(res: Response, sid: string): void {
+  const isHttps =
+    process.env.NODE_ENV === 'production' && process.env.DISABLE_SECURE_COOKIE !== '1';
   res.cookie(SESSION_COOKIE, sid, {
     httpOnly: true,
+    secure: isHttps,
     sameSite: 'lax',
     path: '/',
     maxAge: SESSION_TTL_MS,

@@ -18,6 +18,7 @@ const HOST = process.env.HOST ?? '0.0.0.0';
 
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
@@ -39,7 +40,11 @@ app.use('/api/people', peopleRouter);
 const distDir = path.resolve(__dirname, '../../dist');
 if (process.env.NODE_ENV === 'production' && fs.existsSync(distDir)) {
   app.use(express.static(distDir));
-  app.get('*', (_req, res) => {
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || req.path.startsWith('/api/')) {
+      next();
+      return;
+    }
     res.sendFile(path.join(distDir, 'index.html'));
   });
 }
