@@ -1,6 +1,6 @@
 // reIS PWA Service Worker — caches app shell only; never intercepts /api mutations
-const CACHE_NAME = 'prehledny-is-v2';
-const SHELL_URLS = ['/', '/manifest.webmanifest', '/icon.svg', '/apple-touch-icon.png', '/icon-192.png'];
+const CACHE_NAME = 'prehledny-is-v3';
+const SHELL_URLS = ['/', '/manifest.webmanifest', '/icon.svg', '/apple-touch-icon.png', '/icon-192.png', '/favicon.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
