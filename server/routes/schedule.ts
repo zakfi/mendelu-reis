@@ -8,7 +8,7 @@ import {
   parseScheduleList,
   parseTeachingWeeks,
 } from '../parsers/schedule.js';
-import { getCached, getSession, setCached } from '../sessions.js';
+import { ensureSessionUser, getCached, getSession, setCached } from '../sessions.js';
 
 export const scheduleRouter = Router();
 
@@ -23,7 +23,7 @@ async function loadScheduleForSession(
   forceRefresh = false
 ): Promise<SchedulePayload> {
   const session = getSession(req);
-  if (!session || (!session.demo && !session.uisAuth) || !session.user) {
+  if (!session || (!session.demo && !session.uisAuth)) {
     throw new SessionExpiredError();
   }
 
@@ -69,13 +69,14 @@ async function loadScheduleForSession(
     };
   }
 
+  const user = await ensureSessionUser(session);
   const cacheKey = `schedule:${session.activeStudiumId}:${session.activeObdobiId}`;
   if (!forceRefresh) {
     const cached = getCached<SchedulePayload>(session, cacheKey);
     if (cached) return cached;
   }
 
-  const personId = session.user.personId;
+  const personId = user.personId;
   const studiumId = session.activeStudiumId ?? '';
   const obdobiId = session.activeObdobiId ?? '';
 
@@ -144,7 +145,7 @@ async function loadScheduleForSession(
     fetchedAt: new Date().toISOString(),
     validRange: parsedSched.validRange,
     lastModified: parsedSched.lastModified,
-    periodLabel: parsedWeeks.periodLabel || session.user.activeStudy.periodLabel,
+    periodLabel: parsedWeeks.periodLabel || user.activeStudy.periodLabel,
     events,
     weeks: parsedWeeks.weeks,
   };

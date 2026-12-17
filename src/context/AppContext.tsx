@@ -90,6 +90,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .finally(() => setLoadingAuth(false));
   }, []);
 
+  // Gentle keep-alive every 12 minutes while app is open to keep IS session & sliding cookie fresh
+  useEffect(() => {
+    if (!user || user.demo) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        api.me().catch(() => {});
+      }
+    }, 1000 * 60 * 12);
+    return () => window.clearInterval(timer);
+  }, [user]);
+
   const logout = useCallback(async () => {
     await api.logout().catch(() => {});
     setUser(null);

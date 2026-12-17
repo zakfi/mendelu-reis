@@ -167,9 +167,6 @@ export function LoginScreen() {
           </div>
           <div className="space-y-1">
             <h1 className="text-2xl font-semibold tracking-tight">Přehledný IS</h1>
-            <p className="text-sm text-muted-foreground">
-              Rozvrh, reálné zkoušky, známky, soubory a odevzdávárny
-            </p>
           </div>
         </div>
 

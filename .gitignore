@@ -3,5 +3,6 @@ dist/
 dist-server/
 .env
 .env.local
+.session-secret
 *.log
 .DS_Store

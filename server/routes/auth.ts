@@ -6,6 +6,7 @@ import { parseMojeStudium } from '../parsers/auth.js';
 import {
   clearSession,
   createSession,
+  ensureSessionUser,
   getSession,
   invalidateCache,
   setSessionCookie,
@@ -14,7 +15,7 @@ import {
 export const authRouter = Router();
 
 authRouter.get('/me', async (req, res) => {
-  const session = getSession(req);
+  const session = getSession(req, res);
   if (!session || (!session.demo && !session.uisAuth)) {
     res.json({ authenticated: false });
     return;
@@ -26,13 +27,9 @@ authRouter.get('/me', async (req, res) => {
   }
 
   try {
-    if (!session.user) {
-      const html = await fetchIsHtml('/auth/student/moje_studium.pl', session.uisAuth);
-      session.user = parseMojeStudium(html);
-      session.activeStudiumId = session.user.activeStudy.studiumId;
-      session.activeObdobiId = session.user.activeStudy.obdobiId;
-    }
-    res.json(session.user);
+    const user = await ensureSessionUser(session);
+    setSessionCookie(res, session);
+    res.json(user);
   } catch (err) {
     if (err instanceof SessionExpiredError) {
       clearSession(req, res);
@@ -63,12 +60,14 @@ authRouter.post('/login', async (req, res) => {
       if (result.kind === 'ok') {
         existing.pendingTwoFa = null;
         existing.uisAuth = result.uisAuth;
+        existing.loginHint = pending.login;
         existing.demo = false;
         const html = await fetchIsHtml('/auth/student/moje_studium.pl', result.uisAuth);
         const user = parseMojeStudium(html, pending.login);
         existing.user = user;
         existing.activeStudiumId = user.activeStudy.studiumId;
         existing.activeObdobiId = user.activeStudy.obdobiId;
+        setSessionCookie(res, existing);
         const payload: LoginResponse = { status: 'ok', user };
         res.json(payload);
         return;
@@ -116,7 +115,7 @@ authRouter.post('/login', async (req, res) => {
         cookies: result.cookies,
         createdAt: Date.now(),
       };
-      setSessionCookie(res, sess.id);
+      setSessionCookie(res, sess);
       const payload: LoginResponse = {
         status: 'twofa_required',
         twoFactorType: result.twoFactorType,
@@ -131,13 +130,13 @@ authRouter.post('/login', async (req, res) => {
       return;
     }
 
-    const sess = createSession({ uisAuth: result.uisAuth });
+    const sess = createSession({ uisAuth: result.uisAuth, loginHint: String(login).trim() });
     const html = await fetchIsHtml('/auth/student/moje_studium.pl', result.uisAuth);
     const user = parseMojeStudium(html, String(login).trim());
     sess.user = user;
     sess.activeStudiumId = user.activeStudy.studiumId;
     sess.activeObdobiId = user.activeStudy.obdobiId;
-    setSessionCookie(res, sess.id);
+    setSessionCookie(res, sess);
 
     res.json({ status: 'ok', user } satisfies LoginResponse);
   } catch (err) {
@@ -163,7 +162,7 @@ authRouter.post('/cookie', async (req, res) => {
     sess.user = user;
     sess.activeStudiumId = user.activeStudy.studiumId;
     sess.activeObdobiId = user.activeStudy.obdobiId;
-    setSessionCookie(res, sess.id);
+    setSessionCookie(res, sess);
     res.json({ status: 'ok', user } satisfies LoginResponse);
   } catch (err) {
     const msg =
@@ -180,18 +179,19 @@ authRouter.post('/demo', (_req, res) => {
   sess.user = user;
   sess.activeStudiumId = user.activeStudy.studiumId;
   sess.activeObdobiId = user.activeStudy.obdobiId;
-  setSessionCookie(res, sess.id);
+  setSessionCookie(res, sess);
   res.json({ status: 'ok', user } satisfies LoginResponse);
 });
 
-authRouter.post('/study', (req, res) => {
+authRouter.post('/study', async (req, res) => {
   const session = getSession(req);
-  if (!session || !session.user) {
+  if (!session || (!session.demo && !session.uisAuth)) {
     res.status(401).json({ message: 'Nepřihlášen' });
     return;
   }
+  const user = session.demo ? (session.user ?? getDemoUser()) : await ensureSessionUser(session);
   const { studiumId, obdobiId } = req.body ?? {};
-  const match = session.user.studies.find((s) => s.studiumId === studiumId);
+  const match = user.studies.find((s) => s.studiumId === studiumId);
   if (!match) {
     res.status(404).json({ message: 'Studium nebylo nalezeno' });
     return;
@@ -199,10 +199,11 @@ authRouter.post('/study', (req, res) => {
   session.activeStudiumId = match.studiumId;
   session.activeObdobiId = obdobiId || match.obdobiId;
   session.user = {
-    ...session.user,
+    ...user,
     activeStudy: { ...match, obdobiId: session.activeObdobiId || match.obdobiId },
   };
   invalidateCache(session);
+  setSessionCookie(res, session);
   res.json(session.user);
 });
 
