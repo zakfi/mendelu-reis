@@ -30,32 +30,40 @@ filesRouter.get('/folder/:id', async (req, res) => {
   }
 
   try {
-    const page1Html = await fetchIsHtml(
-      `/auth/dok_server/slozka.pl?ds=1;id=${encodeURIComponent(folderId)}`,
-      session.uisAuth
-    );
-    const first = parseFolderPage(page1Html, folderId);
+    const fetchPage = (on: number) =>
+      fetchIsHtml(
+        `/auth/dok_server/slozka.pl?id=${encodeURIComponent(folderId)};typ=mod;on=${on}`,
+        session.uisAuth
+      ).then((h) => parseFolderPage(h, folderId));
+
+    const first = await fetchPage(0);
 
     const allFiles = [...first.files];
     if (first.pages > 1) {
       const extraPages = await Promise.all(
-        Array.from({ length: first.pages - 1 }, (_, i) => i + 2).map((p) =>
-          fetchIsHtml(
-            `/auth/dok_server/slozka.pl?ds=1;id=${encodeURIComponent(folderId)};str=${p}`,
-            session.uisAuth
-          )
-            .then((h) => parseFolderPage(h, folderId).files)
+        Array.from({ length: first.pages - 1 }, (_, i) => i + 1).map((on) =>
+          fetchPage(on)
+            .then((p) => p.files)
             .catch(() => [])
         )
       );
       for (const list of extraPages) allFiles.push(...list);
     }
 
+    // Deduplicate by downloadPath in case files shifted between pages
+    const seen = new Set<string>();
+    const dedupedFiles = allFiles.filter((f) => {
+      if (!f.downloadPath) return true;
+      if (seen.has(f.downloadPath)) return false;
+      seen.add(f.downloadPath);
+      return true;
+    });
+
     const payload: FolderPayload = {
       folderId: first.folderId,
       title: first.title,
       total: first.total,
-      files: allFiles,
+      files: dedupedFiles,
       subfolders: first.subfolders,
     };
 

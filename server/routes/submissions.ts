@@ -3,7 +3,7 @@ import type { SubmissionsPayload } from '../../shared/types.js';
 import { getDemoSubmissions } from '../demoData.js';
 import { fetchIsHtml, SessionExpiredError } from '../isClient.js';
 import { parseSubmissions } from '../parsers/submissions.js';
-import { getCached, getSession, setCached } from '../sessions.js';
+import { ensureSessionUser, getCached, getSession, setCached } from '../sessions.js';
 
 export const submissionsRouter = Router();
 
@@ -19,19 +19,20 @@ submissionsRouter.get('/', async (req, res) => {
     return;
   }
 
-  const studiumId = session.activeStudiumId ?? '';
-  const obdobiId = session.activeObdobiId ?? '';
-  const cacheKey = `submissions:${studiumId}:${obdobiId}`;
-
-  if (req.query.refresh !== '1') {
-    const cached = getCached<SubmissionsPayload>(session, cacheKey);
-    if (cached) {
-      res.json(cached);
-      return;
-    }
-  }
-
   try {
+    await ensureSessionUser(session);
+    const studiumId = session.activeStudiumId ?? '';
+    const obdobiId = session.activeObdobiId ?? '';
+    const cacheKey = `submissions:${studiumId}:${obdobiId}`;
+
+    if (req.query.refresh !== '1') {
+      const cached = getCached<SubmissionsPayload>(session, cacheKey);
+      if (cached) {
+        res.json(cached);
+        return;
+      }
+    }
+
     const parts: string[] = [];
     if (studiumId) parts.push(`studium=${encodeURIComponent(studiumId)}`);
     if (obdobiId) parts.push(`obdobi=${encodeURIComponent(obdobiId)}`);

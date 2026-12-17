@@ -17,7 +17,14 @@ import {
   parseSubjectsWithoutTermsTab3,
   validateOneClickUrl,
 } from '../parsers/exams.js';
-import { getCached, getSession, invalidateCache, setCached, type ProxySession } from '../sessions.js';
+import {
+  ensureSessionUser,
+  getCached,
+  getSession,
+  invalidateCache,
+  setCached,
+  type ProxySession,
+} from '../sessions.js';
 
 export const examsRouter = Router();
 
@@ -36,6 +43,7 @@ async function fetchFullExams(session: ProxySession, forceRefresh = false): Prom
     return getDemoExams(session);
   }
 
+  await ensureSessionUser(session);
   const cacheKey = `exams:${session.activeStudiumId}:${session.activeObdobiId}`;
   if (!forceRefresh) {
     const cached = getCached<ExamsPayload>(session, cacheKey);

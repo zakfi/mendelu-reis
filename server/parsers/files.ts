@@ -12,7 +12,7 @@ import {
 const BASE = '/auth/dok_server/slozka.pl';
 
 /**
- * Parses one page of `/auth/dok_server/slozka.pl?ds=1;id=<FOLDER>;lang=cz`
+ * Parses one page of `/auth/dok_server/slozka.pl?id=<FOLDER>;typ=mod;on=<N>;lang=cz`
  */
 export function parseFolderPage(
   html: string,
@@ -20,32 +20,55 @@ export function parseFolderPage(
 ): FolderPayload & { pages: number } {
   const $ = loadHtml(html);
 
-  const title =
-    norm($('h1, h2, .breadcrumb-item.active').last().text()) ||
-    norm($('title').text()) ||
-    `Složka #${folderId}`;
-
-  // Discover subfolders
-  const subfolders: FolderSubfolder[] = [];
-  const seenSub = new Set<string>();
-  $('a[href*="slozka.pl"]').each((_, a) => {
-    const href = $(a).attr('href') ?? '';
-    const subId = paramFromUrl(href, 'id');
-    const name = norm($(a).text());
-    if (
-      subId &&
-      subId !== folderId &&
-      !seenSub.has(subId) &&
-      name &&
-      !/^(zpět|nahoru|kořen|dokumentový server|složka)$/i.test(name) &&
-      !$(a).closest('nav.breadcrumb, ol.breadcrumb').length
-    ) {
-      seenSub.add(subId);
-      subfolders.push({ id: subId, name });
-    }
-  });
+  const cleanHeading = norm(
+    $('#stranka main > b, #stranka > b, h1, h2, .breadcrumb-item.active').first().text()
+  );
+  const title = cleanHeading || norm($('title').text()) || `Složka #${folderId}`;
 
   const tables = readTables($);
+
+  // 1. Subfolders table: columns "Název" + "Vstup do složky" (link only wraps an icon!)
+  const subfolders: FolderSubfolder[] = [];
+  const seenSub = new Set<string>();
+  const subTable = tables.find(
+    (t) => t.col('Název') >= 0 && t.colMatching(/Vstup do složky/i) >= 0
+  );
+  if (subTable) {
+    const colName = subTable.col('Název');
+    for (const row of subTable.rows) {
+      const href = row.find('a[href*="slozka.pl"]').first().attr('href') ?? '';
+      const subId = paramFromUrl(href, 'id');
+      const name = norm(cellAt(row, colName)?.text());
+      if (subId && subId !== folderId && name && !seenSub.has(subId)) {
+        seenSub.add(subId);
+        subfolders.push({ id: subId, name });
+      }
+    }
+  }
+
+  // Fallback for non-table subfolder links with visible text
+  if (subfolders.length === 0) {
+    $('#stranka a[href*="slozka.pl"]').each((_, a) => {
+      const $a = $(a);
+      if ($a.closest('ul.paginator, nav.breadcrumb, ol.breadcrumb').length) return;
+      const href = $a.attr('href') ?? '';
+      if (href.includes('download=')) return;
+      const subId = paramFromUrl(href, 'id');
+      const name = norm($a.text());
+      if (
+        subId &&
+        subId !== folderId &&
+        !seenSub.has(subId) &&
+        name &&
+        !/^(zpět|nahoru|kořen|dokumentový server|složka|x|\d+\s*[–-]\s*\d+)$/i.test(name)
+      ) {
+        seenSub.add(subId);
+        subfolders.push({ id: subId, name });
+      }
+    });
+  }
+
+  // 2. Files tables: columns "Název" + "Vložil"
   const fileTables = tables.filter((t) => t.col('Název') >= 0 && t.col('Vložil') >= 0);
 
   const files: FolderFile[] = [];
@@ -74,7 +97,7 @@ export function parseFolderPage(
       const extractMime = (a: ReturnType<typeof mainDownload.first>) => {
         const attr = a.find('[data-mime]').first().attr('data-mime');
         if (attr) return attr.toLowerCase();
-        const titleHint = a.attr('title') ?? a.text();
+        const titleHint = a.find('[title]').first().attr('title') ?? a.attr('title') ?? a.text();
         const m = titleHint.match(/\b(pdf|pptx?|docx?|xlsx?|zip|rar|txt|csv|png|jpe?g|mp4|html)\b/i);
         return m ? m[1].toLowerCase() : 'file';
       };
@@ -90,12 +113,19 @@ export function parseFolderPage(
         mimeType: mainDownload.length ? extractMime(mainDownload) : 'note',
       });
 
-      // Secondary attachments (pril=1)
+      // Secondary attachments (pril=1): filename sits on [data-mime] title/aria-label
       row.find('a[href*="download="][href*="pril="]').each((_, attEl) => {
         const $att = $(attEl);
         const attHref = resolveIsPath($att.attr('href'), BASE);
         if (!attHref) return;
-        const attName = norm($att.attr('title') || $att.text()) || `Příloha (${name})`;
+        const mimeNode = $att.find('[data-mime]').first();
+        const attName =
+          norm(
+            mimeNode.attr('title') ||
+              mimeNode.attr('aria-label') ||
+              $att.attr('title') ||
+              $att.text()
+          ) || `Příloha k „${name}“`;
         files.push({
           name: attName,
           comment: '',
@@ -111,15 +141,17 @@ export function parseFolderPage(
     }
   }
 
-  // Document count & pagination
+  // 3. Total document count & pagination (`ul.paginator a[href*="on="]`)
   const pageText = norm($.root().text());
-  const totalMatch = pageText.match(/Celkem\s+(\d+)\s+(?:dokument|soubor|polož)/i);
+  const totalMatch =
+    pageText.match(/dokumenty\s*\(\d+\s*-\s*\d+\s*z\s*(\d+)\)/i) ??
+    pageText.match(/Celkem\s+(\d+)\s+(?:dokument|soubor|polož)/i);
   const total = totalMatch ? Number(totalMatch[1]) : null;
 
-  let pages = 1;
-  $('a[href*="str="]').each((_, a) => {
-    const p = Number(paramFromUrl($(a).attr('href'), 'str'));
-    if (Number.isFinite(p) && p > pages) pages = p;
+  let maxOn = 0;
+  $('ul.paginator a[href*="on="]').each((_, a) => {
+    const onVal = Number(paramFromUrl($(a).attr('href'), 'on'));
+    if (Number.isFinite(onVal) && onVal > maxOn) maxOn = onVal;
   });
 
   return {
@@ -128,6 +160,6 @@ export function parseFolderPage(
     total,
     files,
     subfolders,
-    pages: Math.min(pages, 10), // safety cap
+    pages: Math.min(maxOn + 1, 6), // up to 60 files per folder
   };
 }

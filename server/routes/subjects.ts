@@ -11,7 +11,7 @@ import {
   parseStudyOverview,
   parseSyllabus,
 } from '../parsers/subjects.js';
-import { getCached, getSession, setCached } from '../sessions.js';
+import { ensureSessionUser, getCached, getSession, setCached } from '../sessions.js';
 
 export const subjectsRouter = Router();
 
@@ -29,20 +29,24 @@ subjectsRouter.get('/', async (req, res) => {
     return;
   }
 
-  const obdobiParam = typeof req.query.obdobi === 'string' && req.query.obdobi ? req.query.obdobi : session.activeObdobiId ?? '';
-  const studiumId = session.activeStudiumId ?? '';
-  const force = req.query.refresh === '1';
-  const cacheKey = `subjects:${studiumId}:${obdobiParam}`;
-
-  if (!force) {
-    const cached = getCached<SubjectsPayload>(session, cacheKey);
-    if (cached) {
-      res.json(cached);
-      return;
-    }
-  }
-
   try {
+    const user = await ensureSessionUser(session);
+    const obdobiParam =
+      typeof req.query.obdobi === 'string' && req.query.obdobi
+        ? req.query.obdobi
+        : session.activeObdobiId ?? '';
+    const studiumId = session.activeStudiumId ?? '';
+    const force = req.query.refresh === '1';
+    const cacheKey = `subjects:${studiumId}:${obdobiParam}`;
+
+    if (!force) {
+      const cached = getCached<SubjectsPayload>(session, cacheKey);
+      if (cached) {
+        res.json(cached);
+        return;
+      }
+    }
+
     const qParts: string[] = [];
     if (studiumId) qParts.push(`studium=${encodeURIComponent(studiumId)}`);
     if (obdobiParam) qParts.push(`obdobi=${encodeURIComponent(obdobiParam)}`);
@@ -58,9 +62,11 @@ subjectsRouter.get('/', async (req, res) => {
     const listMap = listHtml ? parseStudentListLinks(listHtml) : new Map();
     const overview = overviewHtml ? parseStudyOverview(overviewHtml) : {};
 
+    const matchedIds = new Set<string>();
     const subjects = eindex.rows.map((row) => {
       const extra = listMap.get(row.id);
       if (!extra) return row;
+      matchedIds.add(row.id);
       return {
         ...row,
         folderId: extra.folderId,
@@ -72,16 +78,42 @@ subjectsRouter.get('/', async (req, res) => {
       };
     });
 
+    // Include any subjects discovered in list.pl (e.g. with document folders) not present in e-index
+    for (const [id, extra] of listMap.entries()) {
+      if (matchedIds.has(id) || !extra.name) continue;
+      subjects.push({
+        id,
+        code: extra.code,
+        name: extra.name,
+        obligation: 'unknown',
+        obligationLabel: 'Předmět',
+        completionCode: '',
+        completion: 'other',
+        attempt: null,
+        result: '',
+        grade: null,
+        resultDate: '',
+        creditsObtained: null,
+        creditsExpected: null,
+        folderId: extra.folderId,
+        hasContinuous: extra.hasContinuous,
+        hasTests: extra.hasTests,
+        hasAutoGrade: extra.hasAutoGrade,
+        autoGradeAkce: extra.autoGradeAkce,
+        attendanceSummary: extra.attendanceSummary,
+      });
+    }
+
     const payload: SubjectsPayload = {
       fetchedAt: new Date().toISOString(),
-      period: eindex.period || session.user?.activeStudy.periodLabel || '',
-      study: eindex.study || session.user?.studyLabel || '',
+      period: eindex.period || user.activeStudy.periodLabel || '',
+      study: eindex.study || user.studyLabel || '',
       periods: eindex.periods,
       stats: {
         studyType: overview.studyType ?? '',
-        programme: overview.programme ?? session.user?.activeStudy.programme ?? '',
+        programme: overview.programme ?? user.activeStudy.programme ?? '',
         form: overview.form ?? '',
-        state: overview.state ?? session.user?.activeStudy.state ?? '',
+        state: overview.state ?? user.activeStudy.state ?? '',
         creditsRequired: overview.creditsRequired ?? null,
         creditsEnrolledTotal: overview.creditsEnrolledTotal ?? null,
         creditsObtainedTotal: overview.creditsObtainedTotal ?? null,

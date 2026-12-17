@@ -211,19 +211,34 @@ describe('HTML parsers for IS MENDELU', () => {
     expect(syl.garant).toBe('doc. Dvořák');
 
     const folder = parseFolderPage(`
-      <h1>EBC-ALG</h1>
-      <a href="slozka.pl?ds=1;id=888">Přednášky</a>
-      <table>
-        <tr class="zahlavi"><th>Název</th><th>Komentář</th><th>Vložil</th><th>Datum dokumentu</th><th>Modifikace</th><th>Soubor</th></tr>
+      <div id="stranka"><main>
+      <b>EBC-ALG Algoritmy</b>
+      <div class="small">Následující tabulka zobrazuje dokumenty (1 - 2 z 14).</div>
+      <ul class="paginator"><li><a href="slozka.pl?id=701;typ=mod;on=0;lang=cz">1–10</a></li><li><a href="slozka.pl?id=701;typ=mod;on=1;lang=cz">11–14</a></li></ul>
+      <table id="tmtab_1">
+        <tr class="zahlavi"><th></th><th>Název</th><th>Komentář</th><th>Vložil</th><th>Datum dokumentu</th><th>Modifikace</th><th>Přílohy</th></tr>
         <tr>
-          <td>Prednaska_01.pdf</td><td>Úvod</td><td>Dvořák</td><td>22.09.2026</td><td>22.09.2026</td>
-          <td><a href="slozka.pl?download=999"><span data-mime="pdf"></span></a></td>
+          <td></td><td>Prednaska_01.pdf</td><td>Úvod</td><td>Dvořák</td><td>22.09.2026</td><td>22.09.2026</td>
+          <td>
+            <a href="slozka.pl?download=999;id=701;z=1"><span data-mime="pdf" title="01_uvod.pdf"></span></a>
+            <a href="slozka.pl?download=1000;id=701;z=1;pril=1"><span data-mime="html" title="01_uvod.html"></span></a>
+          </td>
         </tr>
       </table>
+      <table id="tmtab_2">
+        <tr class="zahlavi"><th>Ozn.</th><th>Název</th><th>Vstup do složky</th></tr>
+        <tr><td></td><td>Cvičení</td><td><a href="slozka.pl?;id=888;lang=cz"><span data-sysid="base-op" aria-label="Vstup"></span></a></td></tr>
+      </table>
+      </main></div>
     `, '701');
-    expect(folder.subfolders).toEqual([{ id: '888', name: 'Přednášky' }]);
+    expect(folder.subfolders).toEqual([{ id: '888', name: 'Cvičení' }]);
+    expect(folder.total).toBe(14);
+    expect(folder.pages).toBe(2);
+    expect(folder.files).toHaveLength(2);
     expect(folder.files[0].mimeType).toBe('pdf');
-    expect(folder.files[0].downloadPath).toBe('/auth/dok_server/slozka.pl?download=999');
+    expect(folder.files[0].downloadPath).toBe('/auth/dok_server/slozka.pl?download=999;id=701;z=1');
+    expect(folder.files[1].name).toBe('01_uvod.html');
+    expect(folder.files[1].attachmentOf).toBe('Prednaska_01.pdf');
 
     const subs = parseSubmissions(`
       <h3>Kam mohu odevzdávat</h3>

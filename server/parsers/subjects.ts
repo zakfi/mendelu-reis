@@ -84,10 +84,10 @@ export function parseEindex(html: string): {
     const colKod = tbl.col('Kód');
     const colPredmet = tbl.col('Předmět') >= 0 ? tbl.col('Předmět') : tbl.col('Název předmětu');
     const colPovinnost = tbl.colMatching(/Povinnost|Statut/i);
-    const colUkonceni = tbl.colMatching(/Ukončení|Způsob/i);
+    const colUkonceni = tbl.colMatching(/^Uk\.?$|Ukončení|Způsob/i);
     const colPokus = tbl.colMatching(/Pokus|Termín/i);
     const colVysledek = tbl.colMatching(/Výsledek|Známka|Hodnocení/i);
-    const colDatum = tbl.colMatching(/Datum/i);
+    const colDatum = tbl.colMatching(/Zadáno|Datum/i);
     const colKredity = tbl.colMatching(/Získané kredity|Kredity/i);
     const colKredityZaps = tbl.colMatching(/Zapsané kredity|Kredit/i);
 
@@ -103,7 +103,12 @@ export function parseEindex(html: string): {
       if (!name || /^celkem$/i.test(name)) continue;
 
       const code = norm(cellAt(row, colKod)?.text());
-      const obligationLabel = norm(cellAt(row, colPovinnost)?.text());
+      const povCell = cellAt(row, colPovinnost);
+      const povIconLabel =
+        povCell?.find('[aria-label]').first().attr('aria-label') ??
+        povCell?.find('[title]').first().attr('title') ??
+        '';
+      const obligationLabel = norm(povCell?.text()) || norm(povIconLabel);
       const completionCode = norm(cellAt(row, colUkonceni)?.text());
       const attempt = parseNumber(cellAt(row, colPokus)?.text());
       const result = norm(cellAt(row, colVysledek)?.text());
@@ -192,6 +197,8 @@ export function parseStudyOverview(html: string): Partial<StudyOverviewStats> {
 
 export interface ListSubjectLinks {
   subjectId: string;
+  code: string;
+  name: string;
   folderId: string | null;
   hasContinuous: boolean;
   hasTests: boolean;
@@ -210,6 +217,8 @@ export function parseStudentListLinks(html: string): Map<string, ListSubjectLink
   $('table tr').each((_, tr) => {
     const $tr = $(tr);
     let subjectId = '';
+    let code = '';
+    let name = '';
     let folderId: string | null = null;
     let hasContinuous = false;
     let hasTests = false;
@@ -219,7 +228,19 @@ export function parseStudentListLinks(html: string): Map<string, ListSubjectLink
     $tr.find('a[href]').each((__, a) => {
       const href = $(a).attr('href') ?? '';
       const pId = paramFromUrl(href, 'predmet');
-      if (pId && !subjectId) subjectId = pId;
+      if (pId && !subjectId) {
+        subjectId = pId;
+        if (href.includes('syllabus.pl')) {
+          const full = norm($(a).text());
+          const m = full.match(/^([A-Z0-9][A-Z0-9-]{1,14})\s+(.+)$/);
+          if (m) {
+            code = m[1];
+            name = m[2];
+          } else {
+            name = full;
+          }
+        }
+      }
 
       if (href.includes('prubezne=1')) hasContinuous = true;
       if (href.includes('test=1')) hasTests = true;
@@ -227,7 +248,7 @@ export function parseStudentListLinks(html: string): Map<string, ListSubjectLink
         hasAutoGrade = true;
         autoGradeAkce = paramFromUrl(href, 'akce');
       }
-      if (href.includes('dok_server/slozka.pl')) {
+      if (href.includes('slozka.pl')) {
         const fid = paramFromUrl(href, 'id');
         if (fid) folderId = fid;
       }
@@ -241,7 +262,7 @@ export function parseStudentListLinks(html: string): Map<string, ListSubjectLink
     $tr.find('[data-sysid]').each((__, icon) => {
       const id = icon.attribs?.['data-sysid'] ?? '';
       if (id.includes('doch-pritomen')) present++;
-      if (id.includes('doch-nepritomen')) absent++;
+      if (id.includes('doch-neomluven') || id.includes('doch-nepritomen')) absent++;
     });
     const attendanceSummary =
       present + absent > 0 ? `Přítomen ${present}×${absent > 0 ? `, nepřítomen ${absent}×` : ''}` : '';
@@ -249,6 +270,8 @@ export function parseStudentListLinks(html: string): Map<string, ListSubjectLink
     const prev = map.get(subjectId);
     map.set(subjectId, {
       subjectId,
+      code: code || prev?.code || '',
+      name: name || prev?.name || '',
       folderId: folderId ?? prev?.folderId ?? null,
       hasContinuous: hasContinuous || Boolean(prev?.hasContinuous),
       hasTests: hasTests || Boolean(prev?.hasTests),
