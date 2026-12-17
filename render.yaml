@@ -4,8 +4,8 @@ services:
     runtime: node
     plan: free
     region: frankfurt
-    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
-    startCommand: pnpm start
+    buildCommand: npx -y pnpm@11.1.2 install --prod=false --frozen-lockfile && npx -y pnpm@11.1.2 build
+    startCommand: node dist-server/server/index.js
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
