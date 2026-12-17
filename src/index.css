@@ -54,6 +54,16 @@
   padding-top: env(safe-area-inset-top, 0px);
 }
 
+.pt-safe-header {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  .pt-safe-header {
+    padding-top: calc(max(env(safe-area-inset-top, 0px), 44px) + 10px);
+  }
+}
+
 /* Custom sleek scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

@@ -152,8 +152,8 @@ export function LoginScreen() {
   }
 
   return (
-    <div className="min-h-dvh pt-safe pb-safe flex flex-col items-center justify-center px-5 py-6 bg-background text-foreground relative">
-      <div className="fixed right-4 top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-20">
+    <div className="min-h-dvh pt-safe-header pb-safe flex flex-col items-center justify-center px-5 py-6 bg-background text-foreground relative">
+      <div className="fixed right-4 top-[calc(env(safe-area-inset-top,0px)+1.25rem)] z-20">
         <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label="Přepnout motiv">
           {theme === 'dark' ? <Sun /> : <Moon />}
         </Button>

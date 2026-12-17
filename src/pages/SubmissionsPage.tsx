@@ -107,26 +107,28 @@ export function SubmissionsPage() {
       </div>
 
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as SubTab)}>
-        <TabsList>
-          <TabsTrigger value="open">
-            K odevzdání
-            <Badge variant="secondary" className="font-mono ml-1">
-              {data?.open.length ?? 0}
-            </Badge>
-          </TabsTrigger>
-          <TabsTrigger value="submitted">
-            Odevzdané
-            <Badge variant="secondary" className="font-mono ml-1">
-              {data?.submitted.length ?? 0}
-            </Badge>
-          </TabsTrigger>
-          <TabsTrigger value="closed">
-            Uzavřené
-            <Badge variant="secondary" className="font-mono ml-1">
-              {data?.closed.length ?? 0}
-            </Badge>
-          </TabsTrigger>
-        </TabsList>
+        <div className="overflow-x-auto pb-1">
+          <TabsList>
+            <TabsTrigger value="open">
+              K odevzdání
+              <Badge variant="secondary" className="font-mono ml-1">
+                {data?.open.length ?? 0}
+              </Badge>
+            </TabsTrigger>
+            <TabsTrigger value="submitted">
+              Odevzdané
+              <Badge variant="secondary" className="font-mono ml-1">
+                {data?.submitted.length ?? 0}
+              </Badge>
+            </TabsTrigger>
+            <TabsTrigger value="closed">
+              Uzavřené
+              <Badge variant="secondary" className="font-mono ml-1">
+                {data?.closed.length ?? 0}
+              </Badge>
+            </TabsTrigger>
+          </TabsList>
+        </div>
       </Tabs>
 
       {error && (

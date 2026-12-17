@@ -192,8 +192,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      {/* Mobile Top Header — outer pt-safe + inner fixed h-14 so content never clips under Dynamic Island */}
-      <header className="md:hidden sticky top-0 z-30 pt-safe bg-background/95 backdrop-blur-md border-b select-none">
+      {/* Mobile Top Header — extra +10px breathing room below Dynamic Island in iOS standalone */}
+      <header className="md:hidden sticky top-0 z-30 pt-safe-header bg-background/95 backdrop-blur-md border-b select-none">
         <div className="h-14 px-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex size-8 items-center justify-center rounded-xl bg-primary text-primary-foreground shrink-0">
