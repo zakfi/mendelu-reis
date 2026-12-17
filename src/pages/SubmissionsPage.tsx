@@ -18,6 +18,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useApp } from '@/context/AppContext';
+import { cacheScope, readSwr, writeSwr } from '@/lib/swrCache';
 
 type SubTab = 'open' | 'submitted' | 'closed';
 
@@ -34,23 +35,27 @@ function deadlineCountdown(iso: string | null): { label: string; urgent: boolean
 }
 
 export function SubmissionsPage() {
-  const { setOpenSubmissionsCount } = useApp();
-  const [data, setData] = useState<SubmissionsPayload | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user, setOpenSubmissionsCount } = useApp();
+  const scope = cacheScope(user);
+  const [data, setData] = useState<SubmissionsPayload | null>(() =>
+    readSwr<SubmissionsPayload>(scope, 'submissions')
+  );
+  const [loading, setLoading] = useState(() => !readSwr<SubmissionsPayload>(scope, 'submissions'));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<SubTab>('open');
 
   async function load(refresh = false) {
-    if (refresh) setRefreshing(true);
+    if (refresh || data) setRefreshing(true);
     else setLoading(true);
     setError(null);
     try {
       const res = await api.getSubmissions(refresh);
       setData(res);
+      writeSwr(scope, 'submissions', res);
       setOpenSubmissionsCount(res.open.length);
     } catch (err) {
-      setError((err as Error).message);
+      if (!data) setError((err as Error).message);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -58,8 +63,9 @@ export function SubmissionsPage() {
   }
 
   useEffect(() => {
+    if (data) setOpenSubmissionsCount(data.open.length);
     load(false);
-  }, []);
+  }, [scope]);
 
   const list: SubmissionItem[] =
     activeTab === 'open'

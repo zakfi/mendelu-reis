@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { toast } from 'sonner';
 import type { UserSessionInfo } from '@shared/types';
 import { api, setUnauthorizedHandler } from '@/api/client';
+import { clearAllSwrCache, readCachedUser, writeCachedUser } from '@/lib/swrCache';
 
 export type NavTab = 'schedule' | 'exams' | 'subjects' | 'files' | 'submissions' | 'people';
 
@@ -40,8 +41,13 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<UserSessionInfo | null>(null);
-  const [loadingAuth, setLoadingAuth] = useState(true);
+  const [user, setUserState] = useState<UserSessionInfo | null>(() => readCachedUser());
+  const [loadingAuth, setLoadingAuth] = useState(() => !readCachedUser());
+
+  const setUser = useCallback((u: UserSessionInfo | null) => {
+    setUserState(u);
+    writeCachedUser(u);
+  }, []);
   const [tab, setTab] = useState<NavTab>('schedule');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
@@ -58,6 +64,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (theme === 'dark') root.classList.add('dark');
     else root.classList.remove('dark');
     localStorage.setItem('reis-theme', theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#171717' : '#ffffff');
+    }
   }, [theme]);
 
   const toggleTheme = useCallback(() => {
@@ -72,11 +82,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      clearAllSwrCache();
       setUser(null);
       toast.error('Relace v IS MENDELU vypršela. Přihlas se prosím znovu.');
     });
     return () => setUnauthorizedHandler(null);
-  }, []);
+  }, [setUser]);
 
   useEffect(() => {
     api
@@ -84,11 +95,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .then((res) => {
         if ('authenticated' in res && res.authenticated) {
           setUser(res as UserSessionInfo);
+        } else {
+          clearAllSwrCache();
+          setUser(null);
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        // Keep cached user on transient network/Render wake-up error; 401 handler handles expiry
+      })
       .finally(() => setLoadingAuth(false));
-  }, []);
+  }, [setUser]);
 
   // Gentle keep-alive every 12 minutes while app is open to keep IS session & sliding cookie fresh
   useEffect(() => {
@@ -103,10 +119,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     await api.logout().catch(() => {});
+    clearAllSwrCache();
     setUser(null);
     setTab('schedule');
     toast.info('Byl jsi odhlášen.');
-  }, []);
+  }, [setUser]);
 
   const switchStudy = useCallback(async (studiumId: string) => {
     try {

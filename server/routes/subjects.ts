@@ -11,55 +11,75 @@ import {
   parseStudyOverview,
   parseSyllabus,
 } from '../parsers/subjects.js';
-import { ensureSessionUser, getCached, getSession, setCached } from '../sessions.js';
+import {
+  ensureSessionUser,
+  getCached,
+  getSession,
+  setCached,
+  singleflight,
+  type ProxySession,
+} from '../sessions.js';
 
 export const subjectsRouter = Router();
 
 const SUBJECTS_TTL = 1000 * 60 * 10;
 
-subjectsRouter.get('/', async (req, res) => {
-  const session = getSession(req);
-  if (!session || (!session.demo && !session.uisAuth)) {
-    res.status(401).json({ message: 'Nepřihlášen' });
-    return;
+async function fetchListLinksShared(
+  session: ProxySession,
+  studiumId: string,
+  obdobiId: string,
+  forceRefresh = false
+) {
+  const key = `list-links:${studiumId}:${obdobiId}`;
+  if (!forceRefresh) {
+    const cached = getCached<ReturnType<typeof parseStudentListLinks>>(session, key);
+    if (cached) return cached;
+  }
+  return singleflight(session, key, async () => {
+    const qParts: string[] = [];
+    if (studiumId) qParts.push(`studium=${encodeURIComponent(studiumId)}`);
+    if (obdobiId) qParts.push(`obdobi=${encodeURIComponent(obdobiId)}`);
+    const qs = qParts.join(';');
+    const html = await fetchIsHtml(`/auth/student/list.pl${qs ? `?${qs}` : ''}`, session.uisAuth).catch(
+      () => ''
+    );
+    const parsed = html ? parseStudentListLinks(html) : new Map();
+    setCached(session, key, parsed, SUBJECTS_TTL);
+    return parsed;
+  });
+}
+
+export async function fetchSubjectsForSession(
+  session: ProxySession,
+  obdobiOverride?: string,
+  forceRefresh = false
+): Promise<SubjectsPayload> {
+  const user = await ensureSessionUser(session);
+  const obdobiParam = obdobiOverride || session.activeObdobiId || '';
+  const studiumId = session.activeStudiumId ?? '';
+  const cacheKey = `subjects:${studiumId}:${obdobiParam}`;
+
+  if (!forceRefresh) {
+    const cached = getCached<SubjectsPayload>(session, cacheKey);
+    if (cached) return cached;
   }
 
-  if (session.demo) {
-    res.json(getDemoSubjects());
-    return;
-  }
-
-  try {
-    const user = await ensureSessionUser(session);
-    const obdobiParam =
-      typeof req.query.obdobi === 'string' && req.query.obdobi
-        ? req.query.obdobi
-        : session.activeObdobiId ?? '';
-    const studiumId = session.activeStudiumId ?? '';
-    const force = req.query.refresh === '1';
-    const cacheKey = `subjects:${studiumId}:${obdobiParam}`;
-
-    if (!force) {
-      const cached = getCached<SubjectsPayload>(session, cacheKey);
-      if (cached) {
-        res.json(cached);
-        return;
-      }
-    }
-
+  return singleflight(session, cacheKey, async () => {
     const qParts: string[] = [];
     if (studiumId) qParts.push(`studium=${encodeURIComponent(studiumId)}`);
     if (obdobiParam) qParts.push(`obdobi=${encodeURIComponent(obdobiParam)}`);
     const qs = qParts.join(';');
 
-    const [eindexHtml, listHtml, overviewHtml] = await Promise.all([
+    const [eindexHtml, listMap, overviewHtml] = await Promise.all([
       fetchIsHtml(`/auth/student/pruchod_studiem.pl${qs ? `?${qs}` : ''}`, session.uisAuth),
-      fetchIsHtml(`/auth/student/list.pl${qs ? `?${qs}` : ''}`, session.uisAuth).catch(() => ''),
-      fetchIsHtml(`/auth/student/studium.pl${studiumId ? `?studium=${encodeURIComponent(studiumId)}` : ''}`, session.uisAuth).catch(() => ''),
+      fetchListLinksShared(session, studiumId, obdobiParam, forceRefresh),
+      fetchIsHtml(
+        `/auth/student/studium.pl${studiumId ? `?studium=${encodeURIComponent(studiumId)}` : ''}`,
+        session.uisAuth
+      ).catch(() => ''),
     ]);
 
     const eindex = parseEindex(eindexHtml);
-    const listMap = listHtml ? parseStudentListLinks(listHtml) : new Map();
     const overview = overviewHtml ? parseStudyOverview(overviewHtml) : {};
 
     const matchedIds = new Set<string>();
@@ -78,7 +98,6 @@ subjectsRouter.get('/', async (req, res) => {
       };
     });
 
-    // Include any subjects discovered in list.pl (e.g. with document folders) not present in e-index
     for (const [id, extra] of listMap.entries()) {
       if (matchedIds.has(id) || !extra.name) continue;
       subjects.push({
@@ -125,6 +144,25 @@ subjectsRouter.get('/', async (req, res) => {
     };
 
     setCached(session, cacheKey, payload, SUBJECTS_TTL);
+    return payload;
+  });
+}
+
+subjectsRouter.get('/', async (req, res) => {
+  const session = getSession(req);
+  if (!session || (!session.demo && !session.uisAuth)) {
+    res.status(401).json({ message: 'Nepřihlášen' });
+    return;
+  }
+
+  if (session.demo) {
+    res.json(getDemoSubjects());
+    return;
+  }
+
+  try {
+    const obdobiParam = typeof req.query.obdobi === 'string' && req.query.obdobi ? req.query.obdobi : undefined;
+    const payload = await fetchSubjectsForSession(session, obdobiParam, req.query.refresh === '1');
     res.json(payload);
   } catch (err) {
     if (err instanceof SessionExpiredError) {
@@ -168,15 +206,16 @@ subjectsRouter.get('/:id/detail', async (req, res) => {
     .join(';');
 
   try {
-    const [syllabusHtml, contHtml, testHtml, listHtml, passHtml] = await Promise.all([
+    await ensureSessionUser(session);
+    const [syllabusHtml, contHtml, testHtml, listMap, passHtml] = await Promise.all([
       fetchIsHtml(`/auth/katalog/syllabus.pl?predmet=${encodeURIComponent(subjectId)}`, session.uisAuth).catch(() => ''),
       fetchIsHtml(`/auth/student/list.pl?${baseParams};prubezne=1`, session.uisAuth).catch(() => ''),
       fetchIsHtml(`/auth/student/list.pl?${baseParams};test=1`, session.uisAuth).catch(() => ''),
-      fetchIsHtml(`/auth/student/list.pl?${studiumId ? `studium=${encodeURIComponent(studiumId)};` : ''}${obdobiId ? `obdobi=${encodeURIComponent(obdobiId)}` : ''}`, session.uisAuth).catch(() => ''),
+      fetchListLinksShared(session, studiumId, obdobiId, false).catch(() => new Map()),
       fetchIsHtml(`/auth/student/hodnoceni.pl?${obdobiId ? `obdobi=${encodeURIComponent(obdobiId)};` : ''}predmet=${encodeURIComponent(subjectId)}`, session.uisAuth).catch(() => ''),
     ]);
 
-    const listLinks = listHtml ? parseStudentListLinks(listHtml).get(subjectId) : undefined;
+    const listLinks = listMap.get(subjectId);
 
     const payload: SubjectDetailPayload = {
       subjectId,

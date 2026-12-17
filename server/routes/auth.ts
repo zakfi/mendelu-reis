@@ -3,6 +3,7 @@ import type { LoginResponse } from '../../shared/types.js';
 import { getDemoUser } from '../demoData.js';
 import { fetchIsHtml, loginToIs, SessionExpiredError } from '../isClient.js';
 import { parseMojeStudium } from '../parsers/auth.js';
+import { warmSessionCaches } from '../prefetch.js';
 import {
   clearSession,
   createSession,
@@ -29,6 +30,7 @@ authRouter.get('/me', async (req, res) => {
   try {
     const user = await ensureSessionUser(session);
     setSessionCookie(res, session);
+    warmSessionCaches(session);
     res.json(user);
   } catch (err) {
     if (err instanceof SessionExpiredError) {
@@ -68,6 +70,7 @@ authRouter.post('/login', async (req, res) => {
         existing.activeStudiumId = user.activeStudy.studiumId;
         existing.activeObdobiId = user.activeStudy.obdobiId;
         setSessionCookie(res, existing);
+        warmSessionCaches(existing);
         const payload: LoginResponse = { status: 'ok', user };
         res.json(payload);
         return;
@@ -137,6 +140,7 @@ authRouter.post('/login', async (req, res) => {
     sess.activeStudiumId = user.activeStudy.studiumId;
     sess.activeObdobiId = user.activeStudy.obdobiId;
     setSessionCookie(res, sess);
+    warmSessionCaches(sess);
 
     res.json({ status: 'ok', user } satisfies LoginResponse);
   } catch (err) {
@@ -163,6 +167,7 @@ authRouter.post('/cookie', async (req, res) => {
     sess.activeStudiumId = user.activeStudy.studiumId;
     sess.activeObdobiId = user.activeStudy.obdobiId;
     setSessionCookie(res, sess);
+    warmSessionCaches(sess);
     res.json({ status: 'ok', user } satisfies LoginResponse);
   } catch (err) {
     const msg =

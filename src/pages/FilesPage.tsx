@@ -27,6 +27,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useApp } from '@/context/AppContext';
+import { cacheScope, readSwr, writeSwr } from '@/lib/swrCache';
 
 function fileIcon(mime: string) {
   if (mime === 'pdf') return <FileText className="size-4 text-destructive" />;
@@ -39,30 +40,41 @@ function fileIcon(mime: string) {
 }
 
 export function FilesPage() {
-  const { selectedFolderId, pushToast } = useApp();
-  const [subjects, setSubjects] = useState<SubjectRow[]>([]);
+  const { user, selectedFolderId, pushToast } = useApp();
+  const scope = cacheScope(user);
+  const cachedSubjects = readSwr<{ subjects: SubjectRow[] }>(scope, 'subjects');
+  const [subjects, setSubjects] = useState<SubjectRow[]>(() =>
+    (cachedSubjects?.subjects ?? []).filter((s) => Boolean(s.folderId))
+  );
   const [breadcrumbs, setBreadcrumbs] = useState<{ id: string; name: string }[]>([]);
   const [folder, setFolder] = useState<FolderPayload | null>(null);
-  const [loadingSubjects, setLoadingSubjects] = useState(true);
+  const [loadingSubjects, setLoadingSubjects] = useState(() => !cachedSubjects);
   const [loadingFolder, setLoadingFolder] = useState(false);
   const [query, setQuery] = useState('');
   const [previewFile, setPreviewFile] = useState<FolderFile | null>(null);
 
   useEffect(() => {
+    if (cachedSubjects && !selectedFolderId) {
+      const withFolders = cachedSubjects.subjects.filter((s) => Boolean(s.folderId));
+      if (withFolders.length > 0 && withFolders[0].folderId && breadcrumbs.length === 0) {
+        openRootFolder(withFolders[0].folderId, `${withFolders[0].code} ${withFolders[0].name}`);
+      }
+    }
     api
       .getSubjects()
       .then((res) => {
+        writeSwr(scope, 'subjects', res);
         const withFolders = res.subjects.filter((s) => Boolean(s.folderId));
         setSubjects(withFolders);
         if (selectedFolderId) {
           openRootFolder(selectedFolderId, `Složka #${selectedFolderId}`);
-        } else if (withFolders.length > 0 && withFolders[0].folderId) {
+        } else if (withFolders.length > 0 && withFolders[0].folderId && breadcrumbs.length === 0) {
           openRootFolder(withFolders[0].folderId, `${withFolders[0].code} ${withFolders[0].name}`);
         }
       })
       .catch(() => {})
       .finally(() => setLoadingSubjects(false));
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     if (selectedFolderId) {
@@ -75,12 +87,18 @@ export function FilesPage() {
   }, [selectedFolderId]);
 
   async function loadFolder(id: string, refresh = false) {
-    setLoadingFolder(true);
+    const cached = !refresh ? readSwr<FolderPayload>(scope, `folder:${id}`) : null;
+    if (cached) {
+      setFolder(cached);
+    } else {
+      setLoadingFolder(true);
+    }
     try {
       const data = await api.getFolder(id, refresh);
       setFolder(data);
+      writeSwr(scope, `folder:${id}`, data);
     } catch (err) {
-      pushToast('error', (err as Error).message);
+      if (!cached) pushToast('error', (err as Error).message);
     } finally {
       setLoadingFolder(false);
     }

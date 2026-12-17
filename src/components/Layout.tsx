@@ -68,7 +68,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     .toUpperCase();
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col md:flex-row">
+    <div className="min-h-dvh bg-background text-foreground flex flex-col md:flex-row">
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex md:flex-col md:w-20 lg:w-64 shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground sticky top-0 h-screen">
         {/* Brand */}
@@ -192,47 +192,49 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      {/* Mobile Top Header */}
-      <header className="md:hidden sticky top-0 z-30 pt-safe bg-background/90 backdrop-blur border-b px-4 h-14 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex size-8 items-center justify-center rounded-xl bg-primary text-primary-foreground shrink-0">
-            <GraduationCap className="size-4" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-sm font-semibold leading-tight flex items-center gap-1.5">
-              <span>Přehledný IS</span>
-              {user?.demo && (
-                <Badge variant="secondary" className="text-[10px] h-4 px-1.5">
-                  DEMO
-                </Badge>
-              )}
+      {/* Mobile Top Header — outer pt-safe + inner fixed h-14 so content never clips under Dynamic Island */}
+      <header className="md:hidden sticky top-0 z-30 pt-safe bg-background/95 backdrop-blur-md border-b select-none">
+        <div className="h-14 px-4 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex size-8 items-center justify-center rounded-xl bg-primary text-primary-foreground shrink-0">
+              <GraduationCap className="size-4" />
             </div>
-            <div className="text-[11px] text-muted-foreground truncate">
-              {user?.activeStudy.periodLabel || user?.studyLabel}
+            <div className="min-w-0">
+              <div className="text-sm font-semibold leading-tight flex items-center gap-1.5">
+                <span>Přehledný IS</span>
+                {user?.demo && (
+                  <Badge variant="secondary" className="text-[10px] h-4 px-1.5">
+                    DEMO
+                  </Badge>
+                )}
+              </div>
+              <div className="text-[11px] text-muted-foreground truncate">
+                {user?.activeStudy.periodLabel || user?.studyLabel}
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            render={<a href="https://is.mendelu.cz/auth/" target="_blank" rel="noreferrer" aria-label="Starý IS" />}
-          >
-            <ExternalLink className="size-4" />
-          </Button>
-          <Button variant="ghost" size="icon-sm" onClick={toggleTheme} aria-label="Přepnout motiv">
-            {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={logout}
-            aria-label="Odhlásit se"
-            className="text-muted-foreground hover:text-destructive"
-          >
-            <LogOut className="size-4" />
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              render={<a href="https://is.mendelu.cz/auth/" target="_blank" rel="noreferrer" aria-label="Starý IS" />}
+            >
+              <ExternalLink className="size-4" />
+            </Button>
+            <Button variant="ghost" size="icon-sm" onClick={toggleTheme} aria-label="Přepnout motiv">
+              {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={logout}
+              aria-label="Odhlásit se"
+              className="text-muted-foreground hover:text-destructive"
+            >
+              <LogOut className="size-4" />
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -259,13 +261,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        <main className="flex-1 w-full max-w-7xl mx-auto px-4 lg:px-8 py-6 pb-24 md:pb-8">
+        <main className="flex-1 w-full max-w-7xl mx-auto px-4 lg:px-8 py-6 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-8">
           {children}
         </main>
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-background/95 backdrop-blur border-t grid grid-cols-6 px-1 pt-1.5">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-background/95 backdrop-blur-md border-t grid grid-cols-6 px-1 pt-1.5 select-none">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;

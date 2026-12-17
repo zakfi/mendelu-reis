@@ -23,6 +23,7 @@ import {
   getSession,
   invalidateCache,
   setCached,
+  singleflight,
   type ProxySession,
 } from '../sessions.js';
 
@@ -38,44 +39,104 @@ function buildTermListUrl(session: ProxySession, tab: 1 | 2 | 3): string {
   return `/auth/student/terminy_seznam.pl?${parts.join(';')}`;
 }
 
-async function fetchFullExams(session: ProxySession, forceRefresh = false): Promise<ExamsPayload> {
+export async function fetchExamTab1Shared(
+  session: ProxySession,
+  forceRefresh = false
+): Promise<ReturnType<typeof parseExamListTab1>> {
+  await ensureSessionUser(session);
+  const studiumId = session.activeStudiumId ?? '';
+  const obdobiId = session.activeObdobiId ?? '';
+  const cacheKey = `exam-tab1:${studiumId}:${obdobiId}`;
+
+  if (!forceRefresh) {
+    const cached = getCached<ReturnType<typeof parseExamListTab1>>(session, cacheKey);
+    if (cached) return cached;
+  }
+
+  return singleflight(session, cacheKey, async () => {
+    const html1 = await fetchIsHtml(buildTermListUrl(session, 1), session.uisAuth, {
+      timeoutMs: 25000,
+    });
+    const parsed = parseExamListTab1(html1, studiumId, obdobiId);
+    setCached(session, cacheKey, parsed, EXAMS_TTL);
+    return parsed;
+  });
+}
+
+async function fetchExamExtras(
+  session: ProxySession,
+  forceRefresh = false
+): Promise<{ history: ExamsPayload['history']; withoutTerms: ExamsPayload['withoutTerms'] }> {
+  const studiumId = session.activeStudiumId ?? '';
+  const obdobiId = session.activeObdobiId ?? '';
+  const cacheKey = `exam-extras:${studiumId}:${obdobiId}`;
+
+  if (!forceRefresh) {
+    const cached = getCached<{
+      history: ExamsPayload['history'];
+      withoutTerms: ExamsPayload['withoutTerms'];
+    }>(session, cacheKey);
+    if (cached) return cached;
+  }
+
+  return singleflight(session, cacheKey, async () => {
+    const [html2, html3] = await Promise.all([
+      fetchIsHtml(buildTermListUrl(session, 2), session.uisAuth, { timeoutMs: 20000 }).catch(() => ''),
+      fetchIsHtml(buildTermListUrl(session, 3), session.uisAuth, { timeoutMs: 20000 }).catch(() => ''),
+    ]);
+    const data = {
+      history: html2 ? parseExamHistoryTab2(html2) : [],
+      withoutTerms: html3 ? parseSubjectsWithoutTermsTab3(html3) : [],
+    };
+    setCached(session, cacheKey, data, 1000 * 60 * 10);
+    return data;
+  });
+}
+
+async function fetchFullExams(
+  session: ProxySession,
+  forceRefresh = false,
+  waitForExtras = false
+): Promise<ExamsPayload> {
   if (session.demo) {
     return getDemoExams(session);
   }
 
   await ensureSessionUser(session);
-  const cacheKey = `exams:${session.activeStudiumId}:${session.activeObdobiId}`;
-  if (!forceRefresh) {
-    const cached = getCached<ExamsPayload>(session, cacheKey);
-    if (cached) return cached;
-  }
-
   const studiumId = session.activeStudiumId ?? '';
   const obdobiId = session.activeObdobiId ?? '';
 
-  const [html1, html2, html3] = await Promise.all([
-    fetchIsHtml(buildTermListUrl(session, 1), session.uisAuth, { timeoutMs: 25000 }),
-    fetchIsHtml(buildTermListUrl(session, 2), session.uisAuth, { timeoutMs: 20000 }).catch(() => ''),
-    fetchIsHtml(buildTermListUrl(session, 3), session.uisAuth, { timeoutMs: 20000 }).catch(() => ''),
-  ]);
+  const tab1 = await fetchExamTab1Shared(session, forceRefresh);
 
-  const tab1 = parseExamListTab1(html1, studiumId, obdobiId);
-  const history = html2 ? parseExamHistoryTab2(html2) : [];
-  const withoutTerms = html3 ? parseSubjectsWithoutTermsTab3(html3) : [];
+  // Return fast with Tab 1; hydrate Tab 2 (history) & Tab 3 (without terms) in background unless requested
+  const extrasCacheKey = `exam-extras:${studiumId}:${obdobiId}`;
+  let extras = !forceRefresh
+    ? getCached<{ history: ExamsPayload['history']; withoutTerms: ExamsPayload['withoutTerms'] }>(
+        session,
+        extrasCacheKey
+      )
+    : null;
 
-  const payload: ExamsPayload = {
+  if (!extras) {
+    if (waitForExtras) {
+      extras = await fetchExamExtras(session, forceRefresh);
+    } else {
+      // Trigger non-blocking background fetch so clicking History/Without terms is instant
+      fetchExamExtras(session, forceRefresh).catch(() => {});
+      extras = { history: [], withoutTerms: [] };
+    }
+  }
+
+  return {
     fetchedAt: new Date().toISOString(),
     studiumId,
     obdobiId,
     registered: tab1.registered,
     available: tab1.available,
     blocked: tab1.blocked,
-    history,
-    withoutTerms,
+    history: extras.history,
+    withoutTerms: extras.withoutTerms,
   };
-
-  setCached(session, cacheKey, payload, EXAMS_TTL);
-  return payload;
 }
 
 examsRouter.get('/', async (req, res) => {
@@ -85,7 +146,11 @@ examsRouter.get('/', async (req, res) => {
     return;
   }
   try {
-    const data = await fetchFullExams(session, req.query.refresh === '1');
+    const data = await fetchFullExams(
+      session,
+      req.query.refresh === '1',
+      req.query.extras === '1'
+    );
     res.json(data);
   } catch (err) {
     if (err instanceof SessionExpiredError) {
@@ -234,7 +299,7 @@ async function handleExamMutation(
 
     const staleMsg = checkStaleBeforeMutation(freshBefore, termId, action, validated.url);
     if (staleMsg) {
-      invalidateCache(session, 'exams:');
+      invalidateCache(session, 'exam-');
       const updated = await fetchFullExams(session, true).catch(() => undefined);
       return { status: 'stale', message: staleMsg, exams: updated };
     }
@@ -255,7 +320,7 @@ async function handleExamMutation(
     }
 
     // Step 3: Re-read term list to verify outcome
-    invalidateCache(session, 'exams:');
+    invalidateCache(session, 'exam-');
     invalidateCache(session, 'schedule:');
     try {
       const after = await fetchFullExams(session, true);

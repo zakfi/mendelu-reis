@@ -37,18 +37,21 @@ import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useApp } from '@/context/AppContext';
+import { cacheScope, readSwr, writeSwr } from '@/lib/swrCache';
 
 type ExamTab = 'registered' | 'available' | 'blocked' | 'history' | 'without';
 
 export function ExamsPage() {
-  const { setExamAvailableCount, pushToast, openPerson, openSubject } = useApp();
-  const [data, setData] = useState<ExamsPayload | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user, setExamAvailableCount, pushToast, openPerson, openSubject } = useApp();
+  const scope = cacheScope(user);
+  const [data, setData] = useState<ExamsPayload | null>(() => readSwr<ExamsPayload>(scope, 'exams'));
+  const [loading, setLoading] = useState(() => !readSwr<ExamsPayload>(scope, 'exams'));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ExamTab>('registered');
   const [query, setQuery] = useState('');
   const [hideClashes, setHideClashes] = useState(false);
+  const [extrasLoaded, setExtrasLoaded] = useState(false);
 
   const [detailModal, setDetailModal] = useState<{
     term: ExamTerm;
@@ -63,16 +66,20 @@ export function ExamsPage() {
     submitting: boolean;
   } | null>(null);
 
-  async function load(refresh = false) {
-    if (refresh) setRefreshing(true);
+  async function load(refresh = false, extras = false) {
+    if (refresh || data) setRefreshing(true);
     else setLoading(true);
     setError(null);
     try {
-      const res = await api.getExams(refresh);
+      const res = await api.getExams(refresh, extras);
       setData(res);
+      writeSwr(scope, 'exams', res);
       setExamAvailableCount(res.available.length);
+      if (extras || res.history.length > 0 || res.withoutTerms.length > 0) {
+        setExtrasLoaded(true);
+      }
     } catch (err) {
-      setError((err as Error).message);
+      if (!data) setError((err as Error).message);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -80,8 +87,16 @@ export function ExamsPage() {
   }
 
   useEffect(() => {
-    load(false);
-  }, []);
+    if (data) setExamAvailableCount(data.available.length);
+    load(false, false);
+  }, [scope]);
+
+  // Lazy-fetch History / Without terms tabs on first click
+  useEffect(() => {
+    if ((activeTab === 'history' || activeTab === 'without') && !extrasLoaded && !loading) {
+      load(false, true);
+    }
+  }, [activeTab, extrasLoaded, loading]);
 
   async function openDetail(term: ExamTerm) {
     setDetailModal({ term, loading: true, detail: null, reasons: null });
@@ -115,6 +130,7 @@ export function ExamsPage() {
 
       if (res.exams) {
         setData(res.exams);
+        writeSwr(scope, 'exams', res.exams);
         setExamAvailableCount(res.exams.available.length);
       }
 

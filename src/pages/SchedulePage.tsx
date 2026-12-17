@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useApp } from '@/context/AppContext';
+import { cacheScope, readSwr, writeSwr } from '@/lib/swrCache';
 
 const DAY_NAMES = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'];
 const DAY_FULL = ['Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota', 'Neděle'];
@@ -128,9 +129,10 @@ function eventAccent(type: ScheduleEvent['type']) {
 }
 
 export function SchedulePage() {
-  const { openSubject, openPerson, setTab, pushToast } = useApp();
-  const [data, setData] = useState<SchedulePayload | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user, openSubject, openPerson, setTab, pushToast } = useApp();
+  const scope = cacheScope(user);
+  const [data, setData] = useState<SchedulePayload | null>(() => readSwr<SchedulePayload>(scope, 'schedule'));
+  const [loading, setLoading] = useState(() => !readSwr<SchedulePayload>(scope, 'schedule'));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [weekMonday, setWeekMonday] = useState<Date>(() => getMonday(new Date()));
@@ -140,14 +142,15 @@ export function SchedulePage() {
   const todayIso = toIsoDate(new Date());
 
   async function load(refresh = false) {
-    if (refresh) setRefreshing(true);
+    if (refresh || data) setRefreshing(true);
     else setLoading(true);
     setError(null);
     try {
       const res = await api.getSchedule(refresh);
       setData(res);
+      writeSwr(scope, 'schedule', res);
     } catch (err) {
-      setError((err as Error).message);
+      if (!data) setError((err as Error).message);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -156,7 +159,7 @@ export function SchedulePage() {
 
   useEffect(() => {
     load(false);
-  }, []);
+  }, [scope]);
 
   const weekDates = useMemo(
     () =>

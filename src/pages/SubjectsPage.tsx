@@ -49,6 +49,7 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useApp } from '@/context/AppContext';
+import { cacheScope, readSwr, writeSwr } from '@/lib/swrCache';
 
 type DetailTab = 'continuous' | 'tests' | 'syllabus' | 'passrate';
 
@@ -60,10 +61,11 @@ function gradeBadgeVariant(grade: string | null, result: string) {
 }
 
 export function SubjectsPage() {
-  const { selectedSubjectId, clearSelectedSubject, openFolder } = useApp();
-  const [data, setData] = useState<SubjectsPayload | null>(null);
+  const { user, selectedSubjectId, clearSelectedSubject, openFolder } = useApp();
+  const scope = cacheScope(user);
+  const [data, setData] = useState<SubjectsPayload | null>(() => readSwr<SubjectsPayload>(scope, 'subjects'));
   const [selectedPeriod, setSelectedPeriod] = useState<string>('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !readSwr<SubjectsPayload>(scope, 'subjects'));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,18 +75,19 @@ export function SubjectsPage() {
   const [detailTab, setDetailTab] = useState<DetailTab>('continuous');
 
   async function load(opts?: { obdobi?: string; refresh?: boolean }) {
-    if (opts?.refresh) setRefreshing(true);
+    if (opts?.refresh || (data && !opts?.obdobi)) setRefreshing(true);
     else setLoading(true);
     setError(null);
     try {
       const res = await api.getSubjects(opts);
       setData(res);
       if (!opts?.obdobi) {
+        writeSwr(scope, 'subjects', res);
         const active = res.periods.find((p) => p.active);
         if (active) setSelectedPeriod(active.id);
       }
     } catch (err) {
-      setError((err as Error).message);
+      if (!data) setError((err as Error).message);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -93,7 +96,7 @@ export function SubjectsPage() {
 
   useEffect(() => {
     load();
-  }, []);
+  }, [scope]);
 
   async function openDetailModal(subject: SubjectRow) {
     setActiveSubject(subject);

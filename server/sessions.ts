@@ -42,6 +42,7 @@ export interface ProxySession {
   activeStudiumId: string | null;
   activeObdobiId: string | null;
   cache: Map<string, CacheEntry>;
+  inFlight: Map<string, Promise<unknown>>;
   pendingTwoFa: PendingTwoFa | null;
   registrationInFlight: boolean;
   demoState?: {
@@ -49,6 +50,7 @@ export interface ProxySession {
   };
   lastAccessedAt: number;
   lastKeepAliveAt: number;
+  lastPrefetchAt: number;
 }
 
 const sessions = new Map<string, ProxySession>();
@@ -156,10 +158,12 @@ export function createSession(opts: {
     activeStudiumId: opts.activeStudiumId ?? null,
     activeObdobiId: opts.activeObdobiId ?? null,
     cache: new Map(),
+    inFlight: new Map(),
     pendingTwoFa: null,
     registrationInFlight: false,
     lastAccessedAt: Date.now(),
     lastKeepAliveAt: Date.now(),
+    lastPrefetchAt: 0,
   };
   sessions.set(id, session);
   return session;
@@ -287,4 +291,21 @@ export function invalidateCache(session: ProxySession, prefix?: string): void {
       session.cache.delete(key);
     }
   }
+}
+
+/**
+ * Deduplicates concurrent in-flight requests for the same IS resource per session.
+ */
+export function singleflight<T>(
+  session: ProxySession,
+  key: string,
+  task: () => Promise<T>
+): Promise<T> {
+  const existing = session.inFlight.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
+  const promise = task().finally(() => {
+    session.inFlight.delete(key);
+  });
+  session.inFlight.set(key, promise);
+  return promise;
 }

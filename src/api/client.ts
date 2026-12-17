@@ -94,8 +94,13 @@ export const api = {
     request<SchedulePayload>(`/api/schedule${refresh ? '?refresh=1' : ''}`),
 
   // Exams
-  getExams: (refresh = false) =>
-    request<ExamsPayload>(`/api/exams${refresh ? '?refresh=1' : ''}`),
+  getExams: (refresh = false, extras = false) => {
+    const qs = new URLSearchParams();
+    if (refresh) qs.set('refresh', '1');
+    if (extras) qs.set('extras', '1');
+    const q = qs.toString();
+    return request<ExamsPayload>(`/api/exams${q ? `?${q}` : ''}`);
+  },
   getExamDetail: (id: string) =>
     request<ExamDetail>(`/api/exams/${encodeURIComponent(id)}/detail`),
   getExamReason: (id: string) =>
