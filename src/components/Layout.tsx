@@ -78,7 +78,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
           <div className="hidden lg:block min-w-0">
             <div className="font-semibold text-sm leading-tight flex items-center gap-2">
-              <span>reIS</span>
+              <span>Přehledný IS</span>
               {user?.demo && (
                 <Badge variant="secondary" className="text-[10px] h-4 px-1.5">
                   DEMO
@@ -200,7 +200,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
           <div className="min-w-0">
             <div className="text-sm font-semibold leading-tight flex items-center gap-1.5">
-              <span>reIS</span>
+              <span>Přehledný IS</span>
               {user?.demo && (
                 <Badge variant="secondary" className="text-[10px] h-4 px-1.5">
                   DEMO

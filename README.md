@@ -1,4 +1,4 @@
-# reIS — IS MENDELU jednoduše (PWA + lokální proxy)
+# Přehledný IS — IS MENDELU (PWA + lokální proxy)
 
 Moderní, rychlý a responzivní frontend wrapper nad Univerzitním informačním systémem Mendelovy univerzity v Brně (`https://is.mendelu.cz`).
 

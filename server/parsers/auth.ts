@@ -95,8 +95,10 @@ export function parseMojeStudium(html: string, loginHint?: string): UserSessionI
     paramFromUrl(anyPortalHref, 'obdobi') ??
     '';
 
-  const titulekText = norm($('#titulek').text());
-  const periodMatch = titulekText.match(/období\s*[–-]\s*([^\n|]+)/i);
+  const titulekClone = $('#titulek').clone();
+  titulekClone.find('script, style').remove();
+  const titulekText = norm(titulekClone.text());
+  const periodMatch = titulekText.match(/období\s*[–-]\s*([^\n|<]{2,60})/i);
   const periodLabel = periodMatch ? norm(periodMatch[1]) : '';
 
   if (studies.length === 0 && fallbackStudium) {

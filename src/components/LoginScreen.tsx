@@ -81,7 +81,7 @@ export function LoginScreen() {
     await installPrompt.prompt();
     const choice = await installPrompt.userChoice;
     if (choice.outcome === 'accepted') {
-      pushToast('success', 'reIS byl přidán na plochu jako aplikace.');
+      pushToast('success', 'Přehledný IS byl přidán na plochu jako aplikace.');
       setInstallPrompt(null);
     }
   }
@@ -166,7 +166,7 @@ export function LoginScreen() {
             <GraduationCap className="size-6" />
           </div>
           <div className="space-y-1">
-            <h1 className="text-2xl font-semibold tracking-tight">reIS — IS MENDELU</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">Přehledný IS</h1>
             <p className="text-sm text-muted-foreground">
               Rozvrh, reálné zkoušky, známky, soubory a odevzdávárny
             </p>
@@ -434,7 +434,7 @@ export function LoginScreen() {
                       </Badge>
                       <span>
                         Potvrď <strong className="text-foreground">Nainstalovat</strong> — na ploše
-                        přibude ikona reIS.
+                        přibude ikona Přehledný IS.
                       </span>
                     </li>
                   </ol>

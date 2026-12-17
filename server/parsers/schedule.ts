@@ -134,8 +134,10 @@ export function parseScheduleList(html: string): {
  */
 export function parseTeachingWeeks(html: string): { periodLabel: string; weeks: TeachingWeek[] } {
   const $ = loadHtml(html);
-  const text = norm($('#stranka').text() || $.root().text());
-  const obdobiMatch = text.match(/Období:\s*([^\n]+?)(?:\s+Číslo týdne|$)/i);
+  const cleanRoot = ($('#stranka').length ? $('#stranka') : $('body')).clone();
+  cleanRoot.find('script, style, table, nav').remove();
+  const text = norm(cleanRoot.text());
+  const obdobiMatch = text.match(/Období:\s*([^<\n]{3,80}?)(?:\s+(?:Zobrazit|Tisk|Nápověda)|$)/i);
   const periodLabel = obdobiMatch ? norm(obdobiMatch[1]) : '';
 
   const tables = readTables($);

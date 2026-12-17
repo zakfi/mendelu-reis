@@ -55,8 +55,10 @@ export function parseEindex(html: string): {
   periodAverage: number | null;
 } {
   const $ = loadHtml(html);
-  const titulek = norm($('#titulek').text());
-  const periodMatch = titulek.match(/období\s*[–-]\s*([^\n|]+)/i);
+  const titulekClone = $('#titulek').clone();
+  titulekClone.find('script, style').remove();
+  const titulek = norm(titulekClone.text());
+  const periodMatch = titulek.match(/období\s*[–-]\s*([^\n|<]{2,60})/i);
   const period = periodMatch ? norm(periodMatch[1]) : '';
   const study = norm($('.user-info .ident').text());
 

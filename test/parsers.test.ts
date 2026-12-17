@@ -102,17 +102,19 @@ describe('HTML parsers for IS MENDELU', () => {
     expect(ics).toContain('LOCATION:Q01');
   });
 
-  it('parses teaching weeks', () => {
+  it('parses teaching weeks without leaking script or table text into periodLabel', () => {
     const html = `
       <div id="stranka">
         Období: ZS 2026/2027 - PEF, 21. 9. 2026 - 20. 12. 2026
-        <table>
+        <script><!-- $(document).ready(function() { $("#tmtab_1").tm(); }) //--></script>
+        <table id="tmtab_1">
           <tr class="zahlavi"><th>Číslo týdne</th><th>Od</th><th>Do</th><th>Kalendářní týden</th></tr>
           <tr><td>13. týden</td><td>14.12.2026</td><td>20.12.2026</td><td>lichý</td></tr>
         </table>
       </div>
     `;
-    const { weeks } = parseTeachingWeeks(html);
+    const { periodLabel, weeks } = parseTeachingWeeks(html);
+    expect(periodLabel).toBe('ZS 2026/2027 - PEF, 21. 9. 2026 - 20. 12. 2026');
     expect(weeks).toHaveLength(1);
     expect(weeks[0]).toMatchObject({ weekNumber: 13, from: '2026-12-14', to: '2026-12-20', parity: 'odd' });
   });
