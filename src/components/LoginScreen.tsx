@@ -1,19 +1,58 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
+  Download,
   Eye,
   GraduationCap,
   KeyRound,
-  Lock,
+  Loader2,
+  Monitor,
+  Moon,
+  PlusSquare,
+  Share,
   ShieldCheck,
-  Sparkles,
-  User,
+  Smartphone,
+  Sun,
 } from 'lucide-react';
-import { api } from '../api/client';
-import { useApp } from '../context/AppContext';
+import { api } from '@/api/client';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Separator } from '@/components/ui/separator';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
+import { useApp } from '@/context/AppContext';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+function detectInitialPlatform(): 'ios' | 'android' | 'desktop' {
+  if (typeof navigator === 'undefined') return 'ios';
+  const ua = navigator.userAgent.toLowerCase();
+  if (/iphone|ipad|ipod/.test(ua)) return 'ios';
+  if (/android/.test(ua)) return 'android';
+  return 'ios';
+}
 
 export function LoginScreen() {
-  const { setUser, pushToast } = useApp();
-  const [mode, setMode] = useState<'credentials' | 'cookie'>('credentials');
+  const { setUser, pushToast, theme, toggleTheme } = useApp();
+  const [mode, setMode] = useState<string>('credentials');
+  const [installTab, setInstallTab] = useState<string>(() => detectInitialPlatform());
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState(false);
+
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [twoFaRequired, setTwoFaRequired] = useState(false);
@@ -22,6 +61,30 @@ export function LoginScreen() {
   const [cookieVal, setCookieVal] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const standalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+    setIsStandalone(standalone);
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+  }, []);
+
+  async function handleNativeInstall() {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === 'accepted') {
+      pushToast('success', 'reIS byl přidán na plochu jako aplikace.');
+      setInstallPrompt(null);
+    }
+  }
 
   async function handleCredentialsSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -89,199 +152,323 @@ export function LoginScreen() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 relative overflow-hidden">
-      {/* Subtle emerald aura */}
-      <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 w-[560px] h-[360px] rounded-full bg-emerald-500/15 blur-3xl" />
+    <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-background text-foreground relative">
+      <div className="absolute top-4 right-4">
+        <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label="Přepnout motiv">
+          {theme === 'dark' ? <Sun /> : <Moon />}
+        </Button>
+      </div>
 
-      <div className="w-full max-w-md relative z-10">
-        {/* Brand */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 shadow-lg shadow-emerald-600/25 mb-4">
-            <GraduationCap className="w-8 h-8 text-white" />
+      <div className="w-full max-w-md space-y-6 py-6">
+        {/* Brand Header */}
+        <div className="flex flex-col items-center text-center gap-3">
+          <div className="flex size-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-sm">
+            <GraduationCap className="size-6" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">reIS — IS MENDELU</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Rozvrh, reálné zkoušky, známky, soubory a odevzdávárny na jednom místě
-          </p>
+          <div className="space-y-1">
+            <h1 className="text-2xl font-semibold tracking-tight">reIS — IS MENDELU</h1>
+            <p className="text-sm text-muted-foreground">
+              Rozvrh, reálné zkoušky, známky, soubory a odevzdávárny
+            </p>
+          </div>
         </div>
 
-        {/* Main Card */}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 shadow-xl shadow-slate-950/10 p-6 backdrop-blur">
-          {/* Mode Tabs */}
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 mb-5">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('credentials');
+        {/* Auth Card */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Přihlášení</CardTitle>
+            <CardDescription>
+              Připoj se svým účtem IS MENDELU nebo si projdi interaktivní ukázku.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            <Tabs
+              value={mode}
+              onValueChange={(v) => {
+                setMode(String(v));
                 setError(null);
               }}
-              className={`py-2 px-3 rounded-lg text-xs font-medium transition ${
-                mode === 'credentials'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
             >
-              Účet IS MENDELU
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('cookie');
-                setError(null);
-              }}
-              className={`py-2 px-3 rounded-lg text-xs font-medium transition ${
-                mode === 'cookie'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              Cookie UISAuth (eID/NIA)
-            </button>
-          </div>
+              <TabsList className="w-full">
+                <TabsTrigger value="credentials">Účet IS</TabsTrigger>
+                <TabsTrigger value="cookie">Cookie UISAuth</TabsTrigger>
+              </TabsList>
 
-          {error && (
-            <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-600 dark:text-rose-300">
-              {error}
-            </div>
-          )}
-
-          {mode === 'credentials' ? (
-            <form onSubmit={handleCredentialsSubmit} className="space-y-4">
-              {!twoFaRequired ? (
-                <>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-                      Uživatelské jméno (UČO / login)
-                    </label>
-                    <div className="relative">
-                      <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        required
-                        autoComplete="username"
-                        value={login}
-                        onChange={(e) => setLogin(e.target.value)}
-                        placeholder="např. xnovak12"
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 pl-9 pr-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-                      Heslo
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="password"
-                        required
-                        autoComplete="current-password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 pl-9 pr-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-                      />
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-                    Ověřovací kód ({twoFaType === 'sms' ? 'SMS' : twoFaType === 'totp' ? 'TOTP aplikace' : '2FA'})
-                  </label>
-                  <div className="relative">
-                    <KeyRound className="w-4 h-4 text-emerald-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      required
-                      autoFocus
-                      value={twoFaCode}
-                      onChange={(e) => setTwoFaCode(e.target.value)}
-                      placeholder={twoFaType === 'totp' ? '123456' : 'XXXX-XXXX'}
-                      className="w-full rounded-xl border border-emerald-500/50 bg-slate-50 dark:bg-slate-950/70 pl-9 pr-3 py-2.5 text-sm font-mono outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTwoFaRequired(false);
-                      setTwoFaCode('');
-                    }}
-                    className="mt-2 text-xs text-slate-400 hover:text-slate-200 underline"
-                  >
-                    Zpět na zadání loginu
-                  </button>
-                </div>
+              {error && (
+                <Alert variant="destructive" className="mt-4">
+                  <AlertCircle className="size-4" />
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
               )}
 
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-semibold text-sm transition shadow-md shadow-emerald-600/20"
-              >
-                {submitting
-                  ? 'Přihlašuji do IS MENDELU…'
-                  : twoFaRequired
-                    ? 'Ověřit kód'
-                    : 'Přihlásit se do IS'}
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleCookieSubmit} className="space-y-4">
-              <div className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed space-y-1">
-                <p>Ideální pro přihlášení přes <strong>eID (NIA)</strong> nebo bez zadávání hesla:</p>
-                <ol className="list-decimal list-inside space-y-0.5">
-                  <li>Přihlas se v prohlížeči na <span className="font-mono text-emerald-500">is.mendelu.cz</span></li>
-                  <li>Otevři DevTools → Application → Cookies → <span className="font-mono">UISAuth</span></li>
-                  <li>Zkopíruj hodnotu sem:</li>
-                </ol>
-              </div>
-              <textarea
-                required
-                rows={3}
-                value={cookieVal}
-                onChange={(e) => setCookieVal(e.target.value)}
-                placeholder="Vlož hodnotu cookie UISAuth…"
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 p-3 text-xs font-mono outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-              />
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-semibold text-sm transition"
-              >
-                {submitting ? 'Ověřuji session…' : 'Připojit přes UISAuth'}
-              </button>
-            </form>
-          )}
+              <TabsContent value="credentials" className="mt-4">
+                <form onSubmit={handleCredentialsSubmit} className="space-y-4">
+                  {!twoFaRequired ? (
+                    <>
+                      <div className="grid gap-2">
+                        <Label htmlFor="login">Uživatelské jméno (UČO / login)</Label>
+                        <Input
+                          id="login"
+                          type="text"
+                          required
+                          autoComplete="username"
+                          value={login}
+                          onChange={(e) => setLogin(e.target.value)}
+                          placeholder="např. xnovak12"
+                        />
+                      </div>
 
-          {/* Divider + Demo CTA */}
-          <div className="mt-5 pt-5 border-t border-slate-200 dark:border-slate-800">
-            <button
+                      <div className="grid gap-2">
+                        <Label htmlFor="password">Heslo</Label>
+                        <Input
+                          id="password"
+                          type="password"
+                          required
+                          autoComplete="current-password"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="••••••••"
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <div className="grid gap-2">
+                      <Label htmlFor="twofa" className="flex items-center gap-1.5">
+                        <KeyRound className="size-3.5 text-primary" />
+                        Ověřovací kód (
+                        {twoFaType === 'sms' ? 'SMS' : twoFaType === 'totp' ? 'TOTP' : '2FA'})
+                      </Label>
+                      <Input
+                        id="twofa"
+                        type="text"
+                        required
+                        autoFocus
+                        className="font-mono"
+                        value={twoFaCode}
+                        onChange={(e) => setTwoFaCode(e.target.value)}
+                        placeholder={twoFaType === 'totp' ? '123456' : 'XXXX-XXXX'}
+                      />
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="xs"
+                        className="w-fit px-0"
+                        onClick={() => {
+                          setTwoFaRequired(false);
+                          setTwoFaCode('');
+                        }}
+                      >
+                        Zpět na zadání loginu
+                      </Button>
+                    </div>
+                  )}
+
+                  <Button type="submit" disabled={submitting} className="w-full">
+                    {submitting && <Loader2 className="animate-spin" />}
+                    {submitting
+                      ? 'Přihlašuji do IS MENDELU…'
+                      : twoFaRequired
+                        ? 'Ověřit kód'
+                        : 'Přihlásit se do IS'}
+                  </Button>
+                </form>
+              </TabsContent>
+
+              <TabsContent value="cookie" className="mt-4">
+                <form onSubmit={handleCookieSubmit} className="space-y-4">
+                  <div className="text-xs text-muted-foreground leading-relaxed space-y-1">
+                    <p>Pro přihlášení přes eID (NIA) nebo bez zadání hesla:</p>
+                    <ol className="list-decimal list-inside space-y-0.5">
+                      <li>
+                        Přihlas se na <span className="font-mono text-foreground">is.mendelu.cz</span>
+                      </li>
+                      <li>
+                        DevTools → Application → Cookies →{' '}
+                        <span className="font-mono text-foreground">UISAuth</span>
+                      </li>
+                      <li>Zkopíruj hodnotu níže</li>
+                    </ol>
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="cookie">Hodnota UISAuth</Label>
+                    <Textarea
+                      id="cookie"
+                      required
+                      rows={3}
+                      className="font-mono text-xs"
+                      value={cookieVal}
+                      onChange={(e) => setCookieVal(e.target.value)}
+                      placeholder="Vlož hodnotu cookie UISAuth…"
+                    />
+                  </div>
+                  <Button type="submit" disabled={submitting} className="w-full">
+                    {submitting && <Loader2 className="animate-spin" />}
+                    {submitting ? 'Ověřuji session…' : 'Připojit přes UISAuth'}
+                  </Button>
+                </form>
+              </TabsContent>
+            </Tabs>
+
+            <div className="relative flex items-center gap-3 py-1">
+              <Separator className="flex-1" />
+              <span className="text-xs text-muted-foreground">nebo</span>
+              <Separator className="flex-1" />
+            </div>
+
+            <Button
               type="button"
+              variant="outline"
               disabled={submitting}
               onClick={handleDemo}
-              className="w-full py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-medium transition flex items-center justify-center gap-2"
+              className="w-full"
             >
-              <Eye className="w-4 h-4 text-emerald-500" />
+              <Eye />
               Prohlédnout ukázku bez přihlášení
-            </button>
-          </div>
-        </div>
+            </Button>
+          </CardContent>
 
-        {/* Security Note */}
-        <div className="mt-4 flex items-start gap-2.5 px-2 text-xs text-slate-500 dark:text-slate-400">
-          <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-          <p>
-            Proxy běží lokálně na tvém zařízení. Heslo se nikdy neukládá na disk — komunikuje přímo s{' '}
-            <span className="font-mono">https://is.mendelu.cz</span> a v paměti drží jen session token.
-          </p>
-        </div>
+          <CardFooter className="border-t">
+            <div className="flex items-start gap-2.5 text-xs text-muted-foreground">
+              <ShieldCheck className="size-4 text-primary shrink-0 mt-0.5" />
+              <p>
+                Heslo se nikdy neukládá na disk — komunikace jde přímo na{' '}
+                <span className="font-mono">is.mendelu.cz</span> a session žije jen v RAM.
+              </p>
+            </div>
+          </CardFooter>
+        </Card>
 
-        <div className="mt-2 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
-          <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
+        {/* Add to Home Screen (PWA) Guide */}
+        {!isStandalone && (
+          <Card size="sm">
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <Smartphone className="size-4 text-primary" />
+                  Přidat na plochu jako aplikaci
+                </CardTitle>
+                <Badge variant="secondary">PWA</Badge>
+              </div>
+              <CardDescription className="text-xs">
+                Spustí se přes celou obrazovku bez lišty prohlížeče — přesně jako klasická appka.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="space-y-3">
+              {installPrompt && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleNativeInstall}
+                  className="w-full"
+                >
+                  <Download />
+                  Nainstalovat aplikaci jedním kliknutím
+                </Button>
+              )}
+
+              <Tabs value={installTab} onValueChange={(v) => setInstallTab(String(v))}>
+                <TabsList className="w-full">
+                  <TabsTrigger value="ios">iPhone</TabsTrigger>
+                  <TabsTrigger value="android">Android</TabsTrigger>
+                  <TabsTrigger value="desktop">Počítač</TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="ios" className="mt-3">
+                  <ol className="space-y-2 text-xs text-muted-foreground">
+                    <li className="flex items-start gap-2">
+                      <Badge variant="outline" className="font-mono shrink-0">
+                        1
+                      </Badge>
+                      <span>
+                        Otevři tuhle stránku v prohlížeči <strong className="text-foreground">Safari</strong>.
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Badge variant="outline" className="font-mono shrink-0">
+                        2
+                      </Badge>
+                      <span className="inline-flex items-center gap-1 flex-wrap">
+                        Klepni dole na tlačítko <strong className="text-foreground">Sdílet</strong>{' '}
+                        <Share className="size-3.5 text-primary inline" />.
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Badge variant="outline" className="font-mono shrink-0">
+                        3
+                      </Badge>
+                      <span className="inline-flex items-center gap-1 flex-wrap">
+                        Vyber <strong className="text-foreground">Přidat na plochu</strong>{' '}
+                        <PlusSquare className="size-3.5 text-primary inline" /> a potvrď{' '}
+                        <strong className="text-foreground">Přidat</strong>.
+                      </span>
+                    </li>
+                  </ol>
+                </TabsContent>
+
+                <TabsContent value="android" className="mt-3">
+                  <ol className="space-y-2 text-xs text-muted-foreground">
+                    <li className="flex items-start gap-2">
+                      <Badge variant="outline" className="font-mono shrink-0">
+                        1
+                      </Badge>
+                      <span>
+                        Otevři stránku v <strong className="text-foreground">Chrome</strong> a klepni
+                        na menu <strong className="text-foreground">⋮</strong> vpravo nahoře.
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Badge variant="outline" className="font-mono shrink-0">
+                        2
+                      </Badge>
+                      <span>
+                        Vyber <strong className="text-foreground">Přidat na plochu</strong> nebo{' '}
+                        <strong className="text-foreground">Nainstalovat aplikaci</strong>.
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Badge variant="outline" className="font-mono shrink-0">
+                        3
+                      </Badge>
+                      <span>
+                        Potvrď <strong className="text-foreground">Nainstalovat</strong> — na ploše
+                        přibude ikona reIS.
+                      </span>
+                    </li>
+                  </ol>
+                </TabsContent>
+
+                <TabsContent value="desktop" className="mt-3">
+                  <ol className="space-y-2 text-xs text-muted-foreground">
+                    <li className="flex items-start gap-2">
+                      <Badge variant="outline" className="font-mono shrink-0">
+                        1
+                      </Badge>
+                      <span className="inline-flex items-center gap-1 flex-wrap">
+                        V Chrome / Edge klikni na ikonu instalace{' '}
+                        <Monitor className="size-3.5 text-primary inline" /> vpravo v adresním řádku.
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Badge variant="outline" className="font-mono shrink-0">
+                        2
+                      </Badge>
+                      <span>
+                        V Safari na Macu: menu <strong className="text-foreground">Soubor → Přidat do Docku</strong>.
+                      </span>
+                    </li>
+                  </ol>
+                </TabsContent>
+              </Tabs>
+            </CardContent>
+          </Card>
+        )}
+
+        <p className="text-center text-xs text-muted-foreground">
           Neoficiální studentský wrapper · není provozováno MENDELU
-        </div>
+        </p>
       </div>
     </div>
   );

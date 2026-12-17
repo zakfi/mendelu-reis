@@ -12,19 +12,30 @@ import {
   FolderOpen,
   RefreshCw,
   Search,
-  X,
 } from 'lucide-react';
 import type { FolderFile, FolderPayload, SubjectRow } from '@shared/types';
-import { api } from '../api/client';
-import { useApp } from '../context/AppContext';
+import { api } from '@/api/client';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useApp } from '@/context/AppContext';
 
 function fileIcon(mime: string) {
-  if (mime === 'pdf') return <FileText className="w-4 h-4 text-rose-500" />;
-  if (mime.startsWith('ppt')) return <FileText className="w-4 h-4 text-amber-500" />;
-  if (mime.startsWith('doc')) return <FileText className="w-4 h-4 text-sky-500" />;
-  if (mime.startsWith('xls') || mime === 'csv') return <FileSpreadsheet className="w-4 h-4 text-emerald-500" />;
-  if (mime === 'zip' || mime === 'rar') return <FileArchive className="w-4 h-4 text-violet-500" />;
-  return <File className="w-4 h-4 text-slate-400" />;
+  if (mime === 'pdf') return <FileText className="size-4 text-destructive" />;
+  if (mime.startsWith('ppt')) return <FileText className="size-4 text-chart-2" />;
+  if (mime.startsWith('doc')) return <FileText className="size-4 text-chart-3" />;
+  if (mime.startsWith('xls') || mime === 'csv')
+    return <FileSpreadsheet className="size-4 text-primary" />;
+  if (mime === 'zip' || mime === 'rar') return <FileArchive className="size-4 text-chart-5" />;
+  return <File className="size-4 text-muted-foreground" />;
 }
 
 export function FilesPage() {
@@ -102,229 +113,218 @@ export function FilesPage() {
   });
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">Studijní materiály</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Studijní materiály</h1>
+          <p className="text-sm text-muted-foreground">
             Dokumentový server IS MENDELU — složky předmětů, náhled PDF a přímé stahování
           </p>
         </div>
         {folder && (
-          <button
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => loadFolder(folder.folderId, true)}
             disabled={loadingFolder}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium transition self-start"
+            className="self-start"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingFolder ? 'animate-spin' : ''}`} />
+            <RefreshCw className={loadingFolder ? 'animate-spin' : ''} />
             Obnovit složku
-          </button>
+          </Button>
         )}
       </div>
 
-      <div className="grid lg:grid-cols-[260px_minmax(0,1fr)] gap-4">
+      <div className="grid lg:grid-cols-[270px_minmax(0,1fr)] gap-6 items-start">
         {/* Subject Folders Sidebar */}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-1 h-fit">
-          <div className="px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Složky předmětů
-          </div>
-          {loadingSubjects ? (
-            <div className="p-3 text-xs text-slate-400">Načítám předměty…</div>
-          ) : subjects.length === 0 ? (
-            <div className="p-3 text-xs text-slate-500">
-              Nebyly nalezeny žádné složky předmětů.
-            </div>
-          ) : (
-            subjects.map((s) => {
-              const active = breadcrumbs[0]?.id === s.folderId;
-              return (
-                <button
-                  key={s.id}
-                  onClick={() => s.folderId && openRootFolder(s.folderId, `${s.code} ${s.name}`)}
-                  className={`w-full text-left px-3 py-2 rounded-xl text-xs transition flex items-center gap-2.5 ${
-                    active
-                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-semibold'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <FolderOpen className="w-4 h-4 shrink-0 text-emerald-500" />
-                  <div className="min-w-0">
-                    <div className="font-mono text-[10px] opacity-75">{s.code}</div>
-                    <div className="truncate">{s.name}</div>
-                  </div>
-                </button>
-              );
-            })
-          )}
-        </div>
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle className="text-sm">Složky předmětů</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1">
+            {loadingSubjects ? (
+              <div className="space-y-2">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} className="h-10 w-full rounded-2xl" />
+                ))}
+              </div>
+            ) : subjects.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-2">
+                Nebyly nalezeny žádné složky předmětů.
+              </p>
+            ) : (
+              subjects.map((s) => {
+                const active = breadcrumbs[0]?.id === s.folderId;
+                return (
+                  <Button
+                    key={s.id}
+                    variant={active ? 'secondary' : 'ghost'}
+                    onClick={() => s.folderId && openRootFolder(s.folderId, `${s.code} ${s.name}`)}
+                    className="w-full h-auto justify-start py-2 px-3 rounded-2xl text-left"
+                  >
+                    <FolderOpen className="size-4 text-primary shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-mono text-[10px] text-muted-foreground">{s.code}</div>
+                      <div className="text-xs font-medium truncate">{s.name}</div>
+                    </div>
+                  </Button>
+                );
+              })
+            )}
+          </CardContent>
+        </Card>
 
         {/* Folder Contents */}
-        <div className="space-y-3 min-w-0">
-          {/* Breadcrumbs + Search */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="flex items-center gap-1 flex-wrap text-xs">
+        <div className="space-y-4 min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-1 flex-wrap">
               {breadcrumbs.map((c, idx) => (
                 <React.Fragment key={c.id}>
-                  {idx > 0 && <ChevronRight className="w-3.5 h-3.5 text-slate-400" />}
-                  <button
+                  {idx > 0 && <ChevronRight className="size-3.5 text-muted-foreground" />}
+                  <Button
+                    variant={idx === breadcrumbs.length - 1 ? 'secondary' : 'ghost'}
+                    size="xs"
                     onClick={() => jumpToCrumb(idx)}
-                    className={`px-2 py-1 rounded-lg transition ${
-                      idx === breadcrumbs.length - 1
-                        ? 'font-semibold text-slate-900 dark:text-white bg-slate-200/70 dark:bg-slate-800'
-                        : 'text-slate-500 hover:text-emerald-500'
-                    }`}
                   >
                     {c.name}
-                  </button>
+                  </Button>
                 </React.Fragment>
               ))}
             </div>
 
             <div className="relative sm:w-64">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
+              <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Filtrovat soubory…"
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 pl-8 pr-3 py-1.5 text-xs outline-none focus:border-emerald-500"
+                className="pl-9 h-8 text-xs"
               />
             </div>
           </div>
 
           {loadingFolder ? (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-400">
-              Načítám obsah složky…
-            </div>
+            <Card>
+              <CardContent className="space-y-3">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} className="h-14 w-full rounded-2xl" />
+                ))}
+              </CardContent>
+            </Card>
           ) : !folder ? (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center text-sm text-slate-500">
-              Vyber předmět vlevo pro zobrazení materiálů.
-            </div>
+            <Card>
+              <CardContent className="py-12 text-center text-muted-foreground">
+                Vyber předmět vlevo pro zobrazení materiálů.
+              </CardContent>
+            </Card>
           ) : (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800 overflow-hidden">
-              {/* Subfolders */}
-              {folder.subfolders.map((sub) => (
-                <button
-                  key={sub.id}
-                  onClick={() => enterSubfolder(sub.id, sub.name)}
-                  className="w-full text-left px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between gap-3 transition"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Folder className="w-4 h-4 text-amber-500 shrink-0" />
-                    <span className="font-semibold text-sm truncate">{sub.name}</span>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-                </button>
-              ))}
-
-              {/* Files */}
-              {filteredFiles.length === 0 && folder.subfolders.length === 0 ? (
-                <div className="p-8 text-center text-sm text-slate-500">
-                  Složka je prázdná nebo žádný soubor neodpovídá filtru.
-                </div>
-              ) : (
-                filteredFiles.map((f, idx) => (
-                  <div
-                    key={`${f.name}_${idx}`}
-                    className="px-4 py-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition"
+            <Card className="py-0">
+              <CardContent className="p-0 divide-y">
+                {folder.subfolders.map((sub) => (
+                  <button
+                    key={sub.id}
+                    onClick={() => enterSubfolder(sub.id, sub.name)}
+                    className="w-full text-left px-6 py-4 hover:bg-muted/50 flex items-center justify-between gap-3 transition"
                   >
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="mt-0.5 shrink-0">{fileIcon(f.mimeType)}</div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-medium text-sm break-all">{f.name}</span>
-                          <span className="font-mono uppercase text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
-                            {f.mimeType}
-                          </span>
-                        </div>
-                        {f.comment && (
-                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                            {f.comment}
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Folder className="size-4 text-primary shrink-0" />
+                      <span className="font-medium truncate">{sub.name}</span>
+                    </div>
+                    <ChevronRight className="size-4 text-muted-foreground shrink-0" />
+                  </button>
+                ))}
+
+                {filteredFiles.length === 0 && folder.subfolders.length === 0 ? (
+                  <div className="py-12 text-center text-muted-foreground">
+                    Složka je prázdná nebo žádný soubor neodpovídá filtru.
+                  </div>
+                ) : (
+                  filteredFiles.map((f, idx) => (
+                    <div
+                      key={`${f.name}_${idx}`}
+                      className="px-6 py-4 hover:bg-muted/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="mt-1 shrink-0">{fileIcon(f.mimeType)}</div>
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-medium break-all">{f.name}</span>
+                            <Badge variant="outline" className="font-mono uppercase text-[10px]">
+                              {f.mimeType}
+                            </Badge>
                           </div>
-                        )}
-                        <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-3 flex-wrap">
-                          {f.author && <span>{f.author}</span>}
-                          {(f.modified || f.date) && (
-                            <span className="font-mono">{f.modified || f.date}</span>
+                          {f.comment && (
+                            <div className="text-xs text-muted-foreground">{f.comment}</div>
                           )}
+                          <div className="text-xs text-muted-foreground flex items-center gap-3 flex-wrap pt-0.5">
+                            {f.author && <span>{f.author}</span>}
+                            {(f.modified || f.date) && (
+                              <span className="font-mono">{f.modified || f.date}</span>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-2 shrink-0 pl-7 sm:pl-0">
-                      {f.downloadPath && (f.mimeType === 'pdf' || f.mimeType === 'png' || f.mimeType === 'jpg' || f.mimeType === 'jpeg') && (
-                        <button
-                          onClick={() => setPreviewFile(f)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          Náhled
-                        </button>
-                      )}
-                      {f.downloadPath ? (
-                        <a
-                          href={api.fileDownloadUrl(f.downloadPath)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          Stáhnout
-                        </a>
-                      ) : f.viewPath ? (
-                        <a
-                          href={`https://is.mendelu.cz${f.viewPath}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
-                        >
-                          V IS <ExternalLink className="w-3 h-3" />
-                        </a>
-                      ) : (
-                        <span className="text-[11px] text-slate-400">Ukázka</span>
-                      )}
+                      <div className="flex items-center gap-2 shrink-0 pl-7 sm:pl-0">
+                        {f.downloadPath &&
+                          ['pdf', 'png', 'jpg', 'jpeg'].includes(f.mimeType) && (
+                            <Button variant="outline" size="sm" onClick={() => setPreviewFile(f)}>
+                              <Eye />
+                              Náhled
+                            </Button>
+                          )}
+                        {f.downloadPath ? (
+                          <Button
+                            size="sm"
+                            render={<a href={api.fileDownloadUrl(f.downloadPath)} />}
+                          >
+                            <Download />
+                            Stáhnout
+                          </Button>
+                        ) : f.viewPath ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            render={
+                              <a
+                                href={`https://is.mendelu.cz${f.viewPath}`}
+                                target="_blank"
+                                rel="noreferrer"
+                              />
+                            }
+                          >
+                            V IS <ExternalLink />
+                          </Button>
+                        ) : (
+                          <Badge variant="secondary">Ukázka</Badge>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))
-              )}
-            </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
           )}
         </div>
       </div>
 
-      {/* Inline PDF / Image Preview Modal */}
-      {previewFile && previewFile.downloadPath && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setPreviewFile(null)}
-        >
-          <div
-            className="w-full max-w-5xl h-[85vh] rounded-2xl border border-slate-800 bg-slate-900 flex flex-col overflow-hidden shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3 text-white">
-              <div className="text-sm font-semibold truncate">{previewFile.name}</div>
-              <div className="flex items-center gap-2">
-                <a
-                  href={api.fileDownloadUrl(previewFile.downloadPath)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-xs font-semibold"
-                >
-                  <Download className="w-3.5 h-3.5" /> Stáhnout
-                </a>
-                <button
-                  onClick={() => setPreviewFile(null)}
-                  className="p-1.5 rounded-lg hover:bg-slate-800"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-            <iframe
-              src={api.fileDownloadUrl(previewFile.downloadPath, true)}
-              title={previewFile.name}
-              className="flex-1 w-full bg-white"
-            />
-          </div>
-        </div>
-      )}
+      {/* Inline Preview Dialog */}
+      <Dialog open={Boolean(previewFile)} onOpenChange={(open) => !open && setPreviewFile(null)}>
+        <DialogContent className="sm:max-w-5xl h-[85vh] flex flex-col">
+          {previewFile && previewFile.downloadPath && (
+            <>
+              <DialogHeader className="pr-12">
+                <DialogTitle className="truncate">{previewFile.name}</DialogTitle>
+              </DialogHeader>
+              <iframe
+                src={api.fileDownloadUrl(previewFile.downloadPath, true)}
+                title={previewFile.name}
+                className="flex-1 w-full rounded-2xl border bg-background"
+              />
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

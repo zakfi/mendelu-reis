@@ -1,14 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import type { UserSessionInfo } from '@shared/types';
-import { api, setUnauthorizedHandler } from '../api/client';
+import { api, setUnauthorizedHandler } from '@/api/client';
 
 export type NavTab = 'schedule' | 'exams' | 'subjects' | 'files' | 'submissions' | 'people';
-
-export interface ToastItem {
-  id: string;
-  kind: 'success' | 'error' | 'info';
-  message: string;
-}
 
 interface AppContextValue {
   user: UserSessionInfo | null;
@@ -20,7 +15,6 @@ interface AppContextValue {
   tab: NavTab;
   setTab: (t: NavTab) => void;
 
-  // Deep-link helpers across modules
   selectedSubjectId: string | null;
   openSubject: (subjectId: string) => void;
   clearSelectedSubject: () => void;
@@ -32,20 +26,15 @@ interface AppContextValue {
   selectedFolderId: string | null;
   openFolder: (folderId: string) => void;
 
-  // Badge counts
   examAvailableCount: number;
   setExamAvailableCount: (n: number) => void;
   openSubmissionsCount: number;
   setOpenSubmissionsCount: (n: number) => void;
 
-  // Theme
   theme: 'dark' | 'light';
   toggleTheme: () => void;
 
-  // Toasts
-  toasts: ToastItem[];
-  pushToast: (kind: ToastItem['kind'], message: string) => void;
-  dismissToast: (id: string) => void;
+  pushToast: (kind: 'success' | 'error' | 'info', message: string) => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -59,7 +48,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [examAvailableCount, setExamAvailableCount] = useState(0);
   const [openSubmissionsCount, setOpenSubmissionsCount] = useState(0);
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     const saved = localStorage.getItem('reis-theme');
     return saved === 'light' ? 'light' : 'dark';
@@ -76,25 +64,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
-  const pushToast = useCallback((kind: ToastItem['kind'], message: string) => {
-    const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [...prev.slice(-3), { id, kind, message }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4500);
-  }, []);
-
-  const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+  const pushToast = useCallback((kind: 'success' | 'error' | 'info', message: string) => {
+    if (kind === 'success') toast.success(message);
+    else if (kind === 'error') toast.error(message);
+    else toast.info(message);
   }, []);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
       setUser(null);
-      pushToast('error', 'Relace v IS MENDELU vypršela. Přihlas se prosím znovu.');
+      toast.error('Relace v IS MENDELU vypršela. Přihlas se prosím znovu.');
     });
     return () => setUnauthorizedHandler(null);
-  }, [pushToast]);
+  }, []);
 
   useEffect(() => {
     api
@@ -112,21 +94,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await api.logout().catch(() => {});
     setUser(null);
     setTab('schedule');
-    pushToast('info', 'Byl jsi odhlášen.');
-  }, [pushToast]);
+    toast.info('Byl jsi odhlášen.');
+  }, []);
 
-  const switchStudy = useCallback(
-    async (studiumId: string) => {
-      try {
-        const updated = await api.switchStudy(studiumId);
-        setUser(updated);
-        pushToast('success', `Přepnuto na studium: ${updated.activeStudy.programme}`);
-      } catch (err) {
-        pushToast('error', (err as Error).message);
-      }
-    },
-    [pushToast]
-  );
+  const switchStudy = useCallback(async (studiumId: string) => {
+    try {
+      const updated = await api.switchStudy(studiumId);
+      setUser(updated);
+      toast.success(`Přepnuto na studium: ${updated.activeStudy.programme}`);
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  }, []);
 
   const openSubject = useCallback((subjectId: string) => {
     setSelectedSubjectId(subjectId);
@@ -167,9 +146,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setOpenSubmissionsCount,
         theme,
         toggleTheme,
-        toasts,
         pushToast,
-        dismissToast,
       }}
     >
       {children}

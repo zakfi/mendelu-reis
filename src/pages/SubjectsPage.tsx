@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   Award,
   BarChart3,
   BookOpen,
@@ -9,25 +10,53 @@ import {
   FileText,
   FolderOpen,
   RefreshCw,
-  X,
 } from 'lucide-react';
 import type { SubjectDetailPayload, SubjectRow, SubjectsPayload } from '@shared/types';
-import { api } from '../api/client';
-import { useApp } from '../context/AppContext';
+import { api } from '@/api/client';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Progress } from '@/components/ui/progress';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useApp } from '@/context/AppContext';
 
 type DetailTab = 'continuous' | 'tests' | 'syllabus' | 'passrate';
 
-function gradeBadgeColor(grade: string | null, result: string) {
-  if (grade === 'A' || grade === 'B' || /započteno|splněno/i.test(result)) {
-    return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30';
-  }
-  if (grade === 'C' || grade === 'D' || grade === 'E') {
-    return 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30';
-  }
-  if (grade === 'F' || /nezapočteno|nevyhověl/i.test(result)) {
-    return 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/30';
-  }
-  return 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700';
+function gradeBadgeVariant(grade: string | null, result: string) {
+  if (grade === 'A' || grade === 'B' || /započteno|splněno/i.test(result)) return 'default' as const;
+  if (grade === 'C' || grade === 'D' || grade === 'E') return 'secondary' as const;
+  if (grade === 'F' || /nezapočteno|nevyhověl/i.test(result)) return 'destructive' as const;
+  return 'outline' as const;
 }
 
 export function SubjectsPage() {
@@ -83,14 +112,11 @@ export function SubjectsPage() {
     }
   }
 
-  // Deep-link from Schedule or Exams
   useEffect(() => {
     if (!selectedSubjectId || !data) return;
     const match = data.subjects.find((s) => s.id === selectedSubjectId);
-    if (match) {
-      openDetailModal(match);
-    } else {
-      openDetailModal({
+    openDetailModal(
+      match ?? {
         id: selectedSubjectId,
         code: '',
         name: `Předmět #${selectedSubjectId}`,
@@ -110,8 +136,8 @@ export function SubjectsPage() {
         hasAutoGrade: false,
         autoGradeAkce: null,
         attendanceSummary: '',
-      });
-    }
+      }
+    );
     clearSelectedSubject();
   }, [selectedSubjectId, data]);
 
@@ -122,442 +148,437 @@ export function SubjectsPage() {
       : null;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">Předměty a známky</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Předměty a známky</h1>
+          <p className="text-sm text-muted-foreground">
             E-index, průběžné bodování, e-testy, sylabus a statistiky úspěšnosti
           </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
           {data && data.periods.length > 0 && (
-            <select
+            <Select
               value={selectedPeriod}
-              onChange={(e) => {
-                setSelectedPeriod(e.target.value);
-                load({ obdobi: e.target.value });
+              onValueChange={(val) => {
+                if (!val) return;
+                const next = String(val);
+                setSelectedPeriod(next);
+                load({ obdobi: next });
               }}
-              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium outline-none focus:border-emerald-500"
             >
-              {data.periods.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger size="sm" className="min-w-48">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {data.periods.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           )}
 
-          <button
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => load({ obdobi: selectedPeriod || undefined, refresh: true })}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium transition disabled:opacity-60"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={refreshing ? 'animate-spin' : ''} />
             Obnovit
-          </button>
+          </Button>
         </div>
       </div>
 
-      {/* KPI Stats Strip */}
+      {/* KPI Cards */}
       {stats && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Kredity v období
-            </div>
-            <div className="text-2xl font-bold font-mono mt-1 text-emerald-500">
-              {stats.periodObtained ?? '—'}
-              {stats.periodEnrolled !== null && (
-                <span className="text-sm text-slate-400 font-normal"> / {stats.periodEnrolled}</span>
-              )}
-            </div>
-          </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>Kredity v období</CardDescription>
+              <CardTitle className="text-2xl font-mono text-primary">
+                {stats.periodObtained ?? '—'}
+                {stats.periodEnrolled !== null && (
+                  <span className="text-sm text-muted-foreground font-normal">
+                    {' '}
+                    / {stats.periodEnrolled}
+                  </span>
+                )}
+              </CardTitle>
+            </CardHeader>
+          </Card>
 
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Kredity za celé studium
-            </div>
-            <div className="text-2xl font-bold font-mono mt-1">
-              {stats.creditsObtainedTotal ?? '—'}
-              {stats.creditsRequired !== null && (
-                <span className="text-sm text-slate-400 font-normal"> / {stats.creditsRequired}</span>
-              )}
-            </div>
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>Celkem za studium</CardDescription>
+              <CardTitle className="text-2xl font-mono">
+                {stats.creditsObtainedTotal ?? '—'}
+                {stats.creditsRequired !== null && (
+                  <span className="text-sm text-muted-foreground font-normal">
+                    {' '}
+                    / {stats.creditsRequired}
+                  </span>
+                )}
+              </CardTitle>
+            </CardHeader>
             {creditProgress !== null && (
-              <div className="mt-2 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full bg-emerald-500 rounded-full"
-                  style={{ width: `${creditProgress}%` }}
-                />
-              </div>
+              <CardContent>
+                <Progress value={creditProgress} />
+              </CardContent>
             )}
-          </div>
+          </Card>
 
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Studijní průměr
-            </div>
-            <div className="text-2xl font-bold font-mono mt-1">
-              {stats.periodAverage !== null ? stats.periodAverage.toFixed(2) : '—'}
-            </div>
-          </div>
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>Studijní průměr</CardDescription>
+              <CardTitle className="text-2xl font-mono">
+                {stats.periodAverage !== null ? stats.periodAverage.toFixed(2) : '—'}
+              </CardTitle>
+            </CardHeader>
+          </Card>
 
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Studium
-            </div>
-            <div className="text-sm font-semibold mt-1.5 truncate">{stats.programme || data?.study}</div>
-            <div className="text-[11px] text-slate-500 truncate mt-0.5">
-              {[stats.studyType, stats.form, stats.state].filter(Boolean).join(' · ') || 'Aktivní'}
-            </div>
-          </div>
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>Studium</CardDescription>
+              <CardTitle className="truncate">{stats.programme || data?.study}</CardTitle>
+              <CardDescription className="truncate">
+                {[stats.studyType, stats.form, stats.state].filter(Boolean).join(' · ') || 'Aktivní'}
+              </CardDescription>
+            </CardHeader>
+          </Card>
         </div>
       )}
 
       {error && (
-        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-600 dark:text-rose-300">
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertCircle className="size-4" />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
 
       {loading ? (
-        <div className="space-y-3 animate-pulse">
+        <div className="space-y-3">
           {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="h-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
+            <Skeleton key={i} className="h-24 w-full rounded-4xl" />
           ))}
         </div>
       ) : !data?.subjects.length ? (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center text-sm text-slate-500">
-          V tomto období nebyly nalezeny žádné zapsané předměty.
-        </div>
+        <Card>
+          <CardContent className="py-12 text-center text-muted-foreground">
+            V tomto období nebyly nalezeny žádné zapsané předměty.
+          </CardContent>
+        </Card>
       ) : (
-        <div className="grid gap-3">
+        <div className="space-y-3">
           {data.subjects.map((s) => (
-            <div
+            <Card
               key={s.id}
+              size="sm"
               onClick={() => openDetailModal(s)}
-              className="cursor-pointer rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 hover:border-emerald-500/40 p-4 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              className="cursor-pointer transition hover:ring-primary/40"
             >
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  {s.code && (
-                    <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                      {s.code}
-                    </span>
-                  )}
-                  <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
-                    {s.obligationLabel}
-                  </span>
-                  <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                    {s.completionCode}
-                  </span>
+              <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {s.code && (
+                      <Badge variant="outline" className="font-mono">
+                        {s.code}
+                      </Badge>
+                    )}
+                    <Badge variant="secondary">{s.obligationLabel}</Badge>
+                    <Badge variant="secondary" className="font-mono">
+                      {s.completionCode}
+                    </Badge>
+                  </div>
+                  <h3 className="font-semibold text-base leading-snug">{s.name}</h3>
+                  <div className="flex items-center gap-3 flex-wrap text-xs text-muted-foreground">
+                    {s.creditsExpected !== null && <span>{s.creditsExpected} ECTS</span>}
+                    {s.attendanceSummary && <span>{s.attendanceSummary}</span>}
+                    {s.resultDate && <span>Zapsáno: {s.resultDate}</span>}
+                  </div>
                 </div>
-                <h3 className="font-bold text-base leading-snug">{s.name}</h3>
-                <div className="flex items-center gap-3 flex-wrap text-xs text-slate-500 dark:text-slate-400">
-                  {s.creditsExpected !== null && <span>{s.creditsExpected} ECTS</span>}
-                  {s.attendanceSummary && <span>{s.attendanceSummary}</span>}
-                  {s.resultDate && <span>Zapsáno: {s.resultDate}</span>}
-                </div>
-              </div>
 
-              <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
-                {s.folderId && (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openFolder(s.folderId!);
-                    }}
-                    title="Otevřít soubory předmětu"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium transition"
+                <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                  {s.folderId && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openFolder(s.folderId!);
+                      }}
+                    >
+                      <FolderOpen />
+                      Soubory
+                    </Button>
+                  )}
+
+                  <Badge
+                    variant={gradeBadgeVariant(s.grade, s.result)}
+                    className="h-8 px-3 text-xs"
                   >
-                    <FolderOpen className="w-3.5 h-3.5 text-emerald-500" />
-                    Soubory
-                  </button>
-                )}
-
-                <div
-                  className={`px-3 py-1.5 rounded-xl border text-xs font-semibold min-w-[110px] text-center ${gradeBadgeColor(
-                    s.grade,
-                    s.result
-                  )}`}
-                >
-                  {s.result ? (
-                    <span className="inline-flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      {s.result}
-                    </span>
-                  ) : (
-                    'Čeká na výsledek'
-                  )}
+                    {s.result ? (
+                      <>
+                        <CheckCircle2 />
+                        {s.result}
+                      </>
+                    ) : (
+                      'Čeká na výsledek'
+                    )}
+                  </Badge>
                 </div>
-              </div>
-            </div>
+              </CardContent>
+            </Card>
           ))}
         </div>
       )}
 
-      {/* Slide-over Subject Detail Drawer */}
-      {activeSubject && (
-        <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-end"
-          onClick={() => setActiveSubject(null)}
-        >
-          <div
-            className="w-full max-w-2xl bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 h-full flex flex-col shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Drawer Header */}
-            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
+      {/* Subject Detail Sheet */}
+      <Sheet open={Boolean(activeSubject)} onOpenChange={(open) => !open && setActiveSubject(null)}>
+        <SheetContent className="sm:max-w-2xl overflow-y-auto">
+          {activeSubject && (
+            <>
+              <SheetHeader className="pr-14">
+                <div className="flex items-center gap-2 flex-wrap">
                   {activeSubject.code && (
-                    <span className="font-mono text-xs font-semibold text-emerald-500">
+                    <Badge variant="outline" className="font-mono">
                       {activeSubject.code}
-                    </span>
+                    </Badge>
                   )}
-                  {activeSubject.result && (
-                    <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-500">
-                      {activeSubject.result}
-                    </span>
-                  )}
+                  {activeSubject.result && <Badge>{activeSubject.result}</Badge>}
                 </div>
-                <h2 className="text-lg font-bold mt-1 leading-snug">
-                  {detail?.syllabus?.name || activeSubject.name}
-                </h2>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+                <SheetTitle>{detail?.syllabus?.name || activeSubject.name}</SheetTitle>
                 {(detail?.folderId || activeSubject.folderId) && (
-                  <button
-                    onClick={() => {
-                      const fid = (detail?.folderId || activeSubject.folderId)!;
-                      setActiveSubject(null);
-                      openFolder(fid);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
-                  >
-                    <FolderOpen className="w-3.5 h-3.5" />
-                    Soubory
-                  </button>
+                  <SheetDescription className="pt-1">
+                    <Button
+                      size="xs"
+                      onClick={() => {
+                        const fid = (detail?.folderId || activeSubject.folderId)!;
+                        setActiveSubject(null);
+                        openFolder(fid);
+                      }}
+                    >
+                      <FolderOpen />
+                      Otevřít soubory předmětu
+                    </Button>
+                  </SheetDescription>
                 )}
-                <button
-                  onClick={() => setActiveSubject(null)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              </SheetHeader>
+
+              <div className="px-6 pb-6">
+                <Tabs
+                  value={detailTab}
+                  onValueChange={(v) => setDetailTab(v as DetailTab)}
+                  className="space-y-4"
                 >
-                  <X className="w-5 h-5" />
-                </button>
+                  <TabsList variant="line" className="w-full justify-start border-b">
+                    <TabsTrigger value="continuous">
+                      <ClipboardList />
+                      Průběžné
+                    </TabsTrigger>
+                    <TabsTrigger value="tests">
+                      <Award />
+                      E-testy
+                    </TabsTrigger>
+                    <TabsTrigger value="syllabus">
+                      <BookOpen />
+                      Sylabus
+                    </TabsTrigger>
+                    <TabsTrigger value="passrate">
+                      <BarChart3 />
+                      Úspěšnost
+                    </TabsTrigger>
+                  </TabsList>
+
+                  {loadingDetail ? (
+                    <div className="space-y-3 pt-2">
+                      <Skeleton className="h-28 w-full rounded-2xl" />
+                      <Skeleton className="h-28 w-full rounded-2xl" />
+                    </div>
+                  ) : (
+                    <>
+                      <TabsContent value="continuous" className="space-y-4">
+                        {!detail?.continuous.length ? (
+                          <div className="py-10 text-center text-muted-foreground">
+                            Zatím žádné průběžné hodnocení v poznámkovém bloku IS.
+                          </div>
+                        ) : (
+                          detail.continuous.map((sheet, idx) => (
+                            <Card key={idx} size="sm">
+                              <CardHeader>
+                                <CardDescription>{sheet.section}</CardDescription>
+                                <CardTitle>{sheet.title}</CardTitle>
+                              </CardHeader>
+                              <CardContent>
+                                <Table>
+                                  {sheet.headers.length > 0 && (
+                                    <TableHeader>
+                                      <TableRow>
+                                        {sheet.headers.map((h, i) => (
+                                          <TableHead key={i}>{h}</TableHead>
+                                        ))}
+                                      </TableRow>
+                                    </TableHeader>
+                                  )}
+                                  <TableBody>
+                                    {sheet.rows.map((row, rIdx) => (
+                                      <TableRow key={rIdx}>
+                                        {row.map((cell, cIdx) => (
+                                          <TableCell key={cIdx} className="font-mono">
+                                            {cell}
+                                          </TableCell>
+                                        ))}
+                                      </TableRow>
+                                    ))}
+                                  </TableBody>
+                                </Table>
+                              </CardContent>
+                            </Card>
+                          ))
+                        )}
+                      </TabsContent>
+
+                      <TabsContent value="tests" className="space-y-3">
+                        {!detail?.tests.length ? (
+                          <div className="py-10 text-center text-muted-foreground">
+                            Žádné výsledky e-testů pro tento předmět.
+                          </div>
+                        ) : (
+                          detail.tests.map((test, idx) => (
+                            <Card key={idx} size="sm">
+                              <CardContent className="flex items-center justify-between gap-4">
+                                <div className="space-y-1">
+                                  <div className="font-medium">{test.name}</div>
+                                  <div className="text-xs text-muted-foreground space-x-3">
+                                    {test.submittedAt && <span>Odevzdáno: {test.submittedAt}</span>}
+                                    {test.interpretation && <span>{test.interpretation}</span>}
+                                  </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <div className="font-mono font-semibold text-base text-primary">
+                                    {test.points} / {test.maxPoints}
+                                  </div>
+                                  {test.successRate && (
+                                    <div className="font-mono text-xs text-muted-foreground">
+                                      {test.successRate}
+                                    </div>
+                                  )}
+                                </div>
+                              </CardContent>
+                            </Card>
+                          ))
+                        )}
+                      </TabsContent>
+
+                      <TabsContent value="syllabus" className="space-y-4">
+                        {!detail?.syllabus ? (
+                          <div className="py-10 text-center text-muted-foreground">
+                            Sylabus se nepodařilo načíst.
+                          </div>
+                        ) : (
+                          <>
+                            <div className="rounded-2xl border divide-y text-sm">
+                              {detail.syllabus.garant && (
+                                <div className="p-3.5 flex justify-between gap-4">
+                                  <span className="text-muted-foreground">Garant</span>
+                                  <span className="font-medium text-right">{detail.syllabus.garant}</span>
+                                </div>
+                              )}
+                              {detail.syllabus.credits && (
+                                <div className="p-3.5 flex justify-between gap-4">
+                                  <span className="text-muted-foreground">Kredity</span>
+                                  <span className="font-mono">{detail.syllabus.credits}</span>
+                                </div>
+                              )}
+                              {detail.syllabus.completion && (
+                                <div className="p-3.5 flex justify-between gap-4">
+                                  <span className="text-muted-foreground">Ukončení</span>
+                                  <span>{detail.syllabus.completion}</span>
+                                </div>
+                              )}
+                            </div>
+
+                            {[
+                              { title: 'Anotace / Obsah', text: detail.syllabus.annotation },
+                              { title: 'Cíle předmětu', text: detail.syllabus.objectives },
+                              { title: 'Požadavky na ukončení', text: detail.syllabus.requirements },
+                              { title: 'Literatura', text: detail.syllabus.literature },
+                            ]
+                              .filter((sec) => Boolean(sec.text))
+                              .map((sec, i) => (
+                                <div key={i} className="space-y-1.5">
+                                  <h4 className="text-xs font-medium text-muted-foreground">
+                                    {sec.title}
+                                  </h4>
+                                  <p className="text-sm leading-relaxed whitespace-pre-line rounded-2xl bg-muted/50 p-4">
+                                    {sec.text}
+                                  </p>
+                                </div>
+                              ))}
+
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              render={
+                                <a href={detail.syllabus.isUrl} target="_blank" rel="noreferrer" />
+                              }
+                            >
+                              <FileText />
+                              Otevřít celý sylabus v IS
+                              <ExternalLink />
+                            </Button>
+                          </>
+                        )}
+                      </TabsContent>
+
+                      <TabsContent value="passrate">
+                        {!detail?.passRate ? (
+                          <div className="py-10 text-center text-muted-foreground">
+                            Statistiky úspěšnosti nejsou k dispozici.
+                          </div>
+                        ) : (
+                          <Card size="sm">
+                            <CardContent>
+                              <Table>
+                                <TableHeader>
+                                  <TableRow>
+                                    <TableHead>Termín</TableHead>
+                                    {detail.passRate.headers.map((h) => (
+                                      <TableHead key={h} className="text-center font-mono">
+                                        {h}
+                                      </TableHead>
+                                    ))}
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {detail.passRate.rows.map((r, i) => (
+                                    <TableRow key={i}>
+                                      <TableCell className="font-medium">{r.term}</TableCell>
+                                      {detail.passRate!.headers.map((h) => (
+                                        <TableCell key={h} className="text-center font-mono">
+                                          {r.values[h] || '0'}
+                                        </TableCell>
+                                      ))}
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            </CardContent>
+                          </Card>
+                        )}
+                      </TabsContent>
+                    </>
+                  )}
+                </Tabs>
               </div>
-            </div>
-
-            {/* Sub-tabs */}
-            <div className="px-5 pt-3 border-b border-slate-200 dark:border-slate-800 flex gap-1 overflow-x-auto">
-              {[
-                { id: 'continuous' as DetailTab, label: 'Průběžné body', icon: ClipboardList, count: detail?.continuous.length },
-                { id: 'tests' as DetailTab, label: 'E-testy', icon: Award, count: detail?.tests.length },
-                { id: 'syllabus' as DetailTab, label: 'Sylabus', icon: BookOpen },
-                { id: 'passrate' as DetailTab, label: 'Úspěšnost', icon: BarChart3 },
-              ].map((t) => {
-                const Icon = t.icon;
-                const active = detailTab === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    onClick={() => setDetailTab(t.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition shrink-0 ${
-                      active
-                        ? 'border-emerald-500 text-emerald-600 dark:text-emerald-400'
-                        : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    {t.label}
-                    {typeof t.count === 'number' && t.count > 0 && (
-                      <span className="font-mono text-[10px] px-1.5 rounded-full bg-slate-100 dark:bg-slate-800">
-                        {t.count}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Drawer Body */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              {loadingDetail ? (
-                <div className="py-12 text-center text-sm text-slate-400">
-                  Načítám data předmětu z IS MENDELU…
-                </div>
-              ) : detailTab === 'continuous' ? (
-                !detail?.continuous.length ? (
-                  <div className="py-10 text-center text-sm text-slate-500">
-                    Zatím žádné průběžné hodnocení v poznámkovém bloku IS.
-                  </div>
-                ) : (
-                  detail.continuous.map((sheet, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden"
-                    >
-                      <div className="bg-slate-50 dark:bg-slate-800/60 px-4 py-2.5 border-b border-slate-200 dark:border-slate-800">
-                        <div className="text-[11px] text-slate-500">{sheet.section}</div>
-                        <div className="text-sm font-bold">{sheet.title}</div>
-                      </div>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-xs">
-                          {sheet.headers.length > 0 && (
-                            <thead className="bg-slate-50/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-800">
-                              <tr>
-                                {sheet.headers.map((h, i) => (
-                                  <th key={i} className="px-3 py-2 text-left font-semibold text-slate-500">
-                                    {h}
-                                  </th>
-                                ))}
-                              </tr>
-                            </thead>
-                          )}
-                          <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                            {sheet.rows.map((row, rIdx) => (
-                              <tr key={rIdx}>
-                                {row.map((cell, cIdx) => (
-                                  <td key={cIdx} className="px-3 py-2.5 font-mono">
-                                    {cell}
-                                  </td>
-                                ))}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  ))
-                )
-              ) : detailTab === 'tests' ? (
-                !detail?.tests.length ? (
-                  <div className="py-10 text-center text-sm text-slate-500">
-                    Žádné výsledky e-testů pro tento předmět.
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {detail.tests.map((test, idx) => (
-                      <div
-                        key={idx}
-                        className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between gap-4"
-                      >
-                        <div>
-                          <div className="font-semibold text-sm">{test.name}</div>
-                          <div className="text-xs text-slate-500 mt-1 space-x-3">
-                            {test.submittedAt && <span>Odevzdáno: {test.submittedAt}</span>}
-                            {test.interpretation && <span>{test.interpretation}</span>}
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div className="font-mono font-bold text-base text-emerald-500">
-                            {test.points} / {test.maxPoints}
-                          </div>
-                          {test.successRate && (
-                            <div className="font-mono text-xs text-slate-400">{test.successRate}</div>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )
-              ) : detailTab === 'syllabus' ? (
-                !detail?.syllabus ? (
-                  <div className="py-10 text-center text-sm text-slate-500">
-                    Sylabus se nepodařilo načíst.
-                  </div>
-                ) : (
-                  <div className="space-y-4 text-sm">
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800 text-xs">
-                      {detail.syllabus.garant && (
-                        <div className="p-3 flex justify-between gap-4">
-                          <span className="text-slate-500">Garant</span>
-                          <span className="font-medium text-right">{detail.syllabus.garant}</span>
-                        </div>
-                      )}
-                      {detail.syllabus.credits && (
-                        <div className="p-3 flex justify-between gap-4">
-                          <span className="text-slate-500">Kredity</span>
-                          <span className="font-mono">{detail.syllabus.credits}</span>
-                        </div>
-                      )}
-                      {detail.syllabus.completion && (
-                        <div className="p-3 flex justify-between gap-4">
-                          <span className="text-slate-500">Ukončení</span>
-                          <span>{detail.syllabus.completion}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {[
-                      { title: 'Anotace / Obsah', text: detail.syllabus.annotation },
-                      { title: 'Cíle předmětu', text: detail.syllabus.objectives },
-                      { title: 'Požadavky na ukončení', text: detail.syllabus.requirements },
-                      { title: 'Literatura', text: detail.syllabus.literature },
-                    ]
-                      .filter((s) => Boolean(s.text))
-                      .map((sec, i) => (
-                        <div key={i} className="space-y-1">
-                          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                            {sec.title}
-                          </h4>
-                          <p className="text-xs leading-relaxed whitespace-pre-line text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/50 rounded-xl p-3.5">
-                            {sec.text}
-                          </p>
-                        </div>
-                      ))}
-
-                    <a
-                      href={detail.syllabus.isUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-500 hover:underline"
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      Otevřít celý sylabus v IS MENDELU
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </div>
-                )
-              ) : !detail?.passRate ? (
-                <div className="py-10 text-center text-sm text-slate-500">
-                  Statistiky úspěšnosti nejsou pro tento předmět k dispozici.
-                </div>
-              ) : (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
-                  <table className="w-full text-xs">
-                    <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
-                      <tr>
-                        <th className="px-3 py-2 text-left">Termín</th>
-                        {detail.passRate.headers.map((h) => (
-                          <th key={h} className="px-3 py-2 text-center font-mono">
-                            {h}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                      {detail.passRate.rows.map((r, i) => (
-                        <tr key={i}>
-                          <td className="px-3 py-2 font-medium">{r.term}</td>
-                          {detail.passRate!.headers.map((h) => (
-                            <td key={h} className="px-3 py-2 text-center font-mono">
-                              {r.values[h] || '0'}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

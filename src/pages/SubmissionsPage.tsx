@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   CheckCircle2,
   Clock,
   ExternalLink,
@@ -9,8 +10,14 @@ import {
   Upload,
 } from 'lucide-react';
 import type { SubmissionItem, SubmissionsPayload } from '@shared/types';
-import { api } from '../api/client';
-import { useApp } from '../context/AppContext';
+import { api } from '@/api/client';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useApp } from '@/context/AppContext';
 
 type SubTab = 'open' | 'submitted' | 'closed';
 
@@ -62,171 +69,155 @@ export function SubmissionsPage() {
         : data?.closed ?? [];
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">Odevzdávárny</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Odevzdávárny</h1>
+          <p className="text-sm text-muted-foreground">
             Otevřené úkoly, deadliny a bodování odevzdaných prací
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <a
-            href="https://is.mendelu.cz/auth/student/odevzdavarny.pl?lang=cz"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium transition"
+          <Button
+            variant="outline"
+            size="sm"
+            render={
+              <a
+                href="https://is.mendelu.cz/auth/student/odevzdavarny.pl?lang=cz"
+                target="_blank"
+                rel="noreferrer"
+              />
+            }
           >
-            <ExternalLink className="w-3.5 h-3.5" />
+            <ExternalLink />
             Otevřít v IS
-          </a>
-          <button
-            onClick={() => load(true)}
-            disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium transition disabled:opacity-60"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => load(true)} disabled={refreshing}>
+            <RefreshCw className={refreshing ? 'animate-spin' : ''} />
             Obnovit
-          </button>
+          </Button>
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {[
-          { id: 'open' as SubTab, label: 'K odevzdání', count: data?.open.length ?? 0 },
-          { id: 'submitted' as SubTab, label: 'Odevzdané', count: data?.submitted.length ?? 0 },
-          { id: 'closed' as SubTab, label: 'Uzavřené', count: data?.closed.length ?? 0 },
-        ].map((t) => {
-          const active = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              onClick={() => setActiveTab(t.id)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition shrink-0 ${
-                active
-                  ? 'bg-emerald-600 border-emerald-500 text-white shadow-sm'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              <span>{t.label}</span>
-              <span
-                className={`px-1.5 rounded-full text-[11px] font-mono ${
-                  active ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                }`}
-              >
-                {t.count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as SubTab)}>
+        <TabsList>
+          <TabsTrigger value="open">
+            K odevzdání
+            <Badge variant="secondary" className="font-mono ml-1">
+              {data?.open.length ?? 0}
+            </Badge>
+          </TabsTrigger>
+          <TabsTrigger value="submitted">
+            Odevzdané
+            <Badge variant="secondary" className="font-mono ml-1">
+              {data?.submitted.length ?? 0}
+            </Badge>
+          </TabsTrigger>
+          <TabsTrigger value="closed">
+            Uzavřené
+            <Badge variant="secondary" className="font-mono ml-1">
+              {data?.closed.length ?? 0}
+            </Badge>
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       {error && (
-        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-600 dark:text-rose-300">
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertCircle className="size-4" />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
 
       {loading ? (
-        <div className="space-y-3 animate-pulse">
+        <div className="space-y-3">
           {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="h-28 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
+            <Skeleton key={i} className="h-28 w-full rounded-4xl" />
           ))}
         </div>
       ) : list.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center text-sm text-slate-500">
-          <Inbox className="w-8 h-8 mx-auto mb-2 opacity-40" />
-          V této kategorii nemáš žádné odevzdávárny.
-        </div>
+        <Card>
+          <CardContent className="py-12 text-center text-muted-foreground space-y-2">
+            <Inbox className="size-8 mx-auto opacity-40" />
+            <p>V této kategorii nemáš žádné odevzdávárny.</p>
+          </CardContent>
+        </Card>
       ) : (
-        <div className="grid gap-3">
+        <div className="space-y-3">
           {list.map((item) => {
             const countdown = activeTab === 'open' ? deadlineCountdown(item.deadlineIso) : null;
             return (
-              <div
-                key={item.id}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-              >
-                <div className="space-y-1.5 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                      {item.subject}
-                    </span>
-                    {countdown && (
-                      <span
-                        className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md ${
-                          countdown.urgent
-                            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
-                            : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
-                        }`}
-                      >
-                        <Clock className="w-3 h-3" />
-                        {countdown.label}
-                      </span>
-                    )}
-                    {item.points && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
-                        <CheckCircle2 className="w-3 h-3" />
-                        {item.points} b.
-                      </span>
-                    )}
-                  </div>
-
-                  <h3 className="font-bold text-base leading-snug">{item.title}</h3>
-
-                  {item.topic && (
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      Téma: <strong className="text-slate-700 dark:text-slate-200">{item.topic}</strong>
+              <Card key={item.id} size="sm">
+                <CardContent className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-2 min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Badge variant="secondary">{item.subject}</Badge>
+                      {countdown && (
+                        <Badge variant={countdown.urgent ? 'destructive' : 'default'}>
+                          <Clock />
+                          {countdown.label}
+                        </Badge>
+                      )}
+                      {item.points && (
+                        <Badge className="font-mono">
+                          <CheckCircle2 />
+                          {item.points} b.
+                        </Badge>
+                      )}
                     </div>
-                  )}
 
-                  {item.instructions && (
-                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                      {item.instructions}
-                    </p>
-                  )}
+                    <h3 className="font-semibold text-base leading-snug">{item.title}</h3>
 
-                  <div className="flex items-center gap-4 flex-wrap text-[11px] text-slate-500 pt-0.5">
-                    {item.deadline && (
-                      <span>
-                        Termín: <strong className="font-mono">{item.deadline}</strong>
-                      </span>
+                    {item.topic && (
+                      <div className="text-xs text-muted-foreground">
+                        Téma: <span className="font-medium text-foreground">{item.topic}</span>
+                      </div>
                     )}
-                    {item.teacher && <span>Vypsal: {item.teacher}</span>}
-                    {item.filesCount && <span>Souborů: {item.filesCount}</span>}
-                    {item.assignedFor && <span>{item.assignedFor}</span>}
-                  </div>
-                </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  {item.uploadUrl ? (
-                    <a
-                      href={item.uploadUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      Odevzdat v IS
-                    </a>
-                  ) : item.detailUrl ? (
-                    <a
-                      href={item.detailUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
-                    >
-                      Detail v IS <ExternalLink className="w-3 h-3" />
-                    </a>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-xs text-slate-400">
-                      <Lock className="w-3.5 h-3.5" /> Uzavřeno
-                    </span>
-                  )}
-                </div>
-              </div>
+                    {item.instructions && (
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        {item.instructions}
+                      </p>
+                    )}
+
+                    <div className="flex items-center gap-4 flex-wrap text-xs text-muted-foreground">
+                      {item.deadline && (
+                        <span>
+                          Termín: <strong className="font-mono text-foreground">{item.deadline}</strong>
+                        </span>
+                      )}
+                      {item.teacher && <span>Vypsal: {item.teacher}</span>}
+                      {item.filesCount && <span>Souborů: {item.filesCount}</span>}
+                      {item.assignedFor && <span>{item.assignedFor}</span>}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {item.uploadUrl ? (
+                      <Button
+                        size="sm"
+                        render={<a href={item.uploadUrl} target="_blank" rel="noreferrer" />}
+                      >
+                        <Upload />
+                        Odevzdat v IS
+                      </Button>
+                    ) : item.detailUrl ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        render={<a href={item.detailUrl} target="_blank" rel="noreferrer" />}
+                      >
+                        Detail v IS <ExternalLink />
+                      </Button>
+                    ) : (
+                      <Badge variant="outline" className="h-8 px-3 text-muted-foreground">
+                        <Lock /> Uzavřeno
+                      </Badge>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
             );
           })}
         </div>
