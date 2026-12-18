@@ -2,6 +2,7 @@ import type { SubmissionBucket, SubmissionItem } from '../../shared/types.js';
 import {
   cellAt,
   loadHtml,
+  multilineText,
   norm,
   paramFromUrl,
   parseCzechDateTime,
@@ -80,6 +81,17 @@ export function parseSubmissions(html: string): {
       const openText = norm(cellAt(row, colOpen)?.text()).toLowerCase();
       const isOpen = bucket === 'open' || openText === 'ano' || openText.includes('otevř');
 
+      const topicCell = cellAt(row, colTopic);
+      const instrCell = cellAt(row, colInstr);
+      const topic = topicCell
+        ? multilineText($, topicCell)
+            .split('\n')
+            .map((l) => l.replace(/^[•-]\s*/, '').trim())
+            .filter(Boolean)
+            .join(' · ')
+        : '';
+      const instructions = instrCell ? multilineText($, instrCell) : '';
+
       const item: SubmissionItem = {
         id,
         bucket,
@@ -89,12 +101,12 @@ export function parseSubmissions(html: string): {
         assignedFor: norm(cellAt(row, colFor)?.text()),
         deadline,
         deadlineIso: parseCzechDateTime(deadline),
-        topic: norm(cellAt(row, colTopic)?.text()),
+        topic,
         filesCount: norm(cellAt(row, colFiles)?.text()),
         points: norm(cellAt(row, colPoints)?.text()),
         isOpen,
         teacher: norm(cellAt(row, colTeacher)?.text()),
-        instructions: norm(cellAt(row, colInstr)?.text()),
+        instructions,
         detailUrl: resolveIsUrl(detailHref, BASE),
         uploadUrl: resolveIsUrl(uploadHref, BASE),
       };

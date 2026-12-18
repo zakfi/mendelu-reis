@@ -127,7 +127,7 @@ export function parseExamListTab1(
       const room = norm(roomCell?.text());
       const roomId = paramFromUrl(roomCell?.find('a').attr('href'), 'zobrazit_mistnost');
 
-      const kind = norm(cellAt(row, colDruh)?.text());
+      const kind = formatGluedParens(norm(cellAt(row, colDruh)?.text()));
       const teacherCell = cellAt(row, colVyucOrFallback(colVypsal));
       const teacher = norm(teacherCell?.text());
       const teacherId = paramFromUrl(teacherCell?.find('a').attr('href'), 'id');
@@ -226,19 +226,28 @@ export function parseExamHistoryTab2(html: string): ExamHistoryItem[] {
   const colVypsal = tbl.col('Vypsal');
   const colKde = tbl.col('Kde');
   const colVysledek = tbl.colMatching(/Výsledek|Hodnocení|Stav/i);
+  const colZuc = tbl.colMatching(/^Zúč/i);
 
   const items: ExamHistoryItem[] = [];
   for (const row of tbl.rows) {
     const subject = norm(cellAt(row, colPredmet)?.text());
     if (!subject) continue;
+
+    let result = norm(cellAt(row, colVysledek)?.text());
+    if (!result && colZuc >= 0) {
+      const zucCell = cellAt(row, colZuc);
+      const iconEl = zucCell?.find('[aria-label], [title], [data-sysid]').first();
+      result = norm(iconEl?.attr('aria-label') || iconEl?.attr('title') || zucCell?.text());
+    }
+
     items.push({
       code: norm(cellAt(row, colKod)?.text()),
       subject,
       dateRaw: norm(cellAt(row, colDatum)?.text()),
-      kind: norm(cellAt(row, colDruh)?.text()),
+      kind: formatGluedParens(norm(cellAt(row, colDruh)?.text())),
       teacher: norm(cellAt(row, colVypsal)?.text()),
       room: norm(cellAt(row, colKde)?.text()),
-      result: norm(cellAt(row, colVysledek)?.text()),
+      result,
     });
   }
   return items;
@@ -253,7 +262,7 @@ export function parseSubjectsWithoutTermsTab3(html: string): SubjectWithoutTerm[
 
   const colKod = tbl.col('Kód');
   const colPredmet = tbl.col('Předmět');
-  const colUkonceni = tbl.colMatching(/Ukončení|Způsob/i);
+  const colUkonceni = tbl.colMatching(/Ukončení|Způsob|Garant/i);
 
   const items: SubjectWithoutTerm[] = [];
   for (const row of tbl.rows) {
@@ -270,6 +279,22 @@ export function parseSubjectsWithoutTermsTab3(html: string): SubjectWithoutTerm[
   return items;
 }
 
+function formatGluedParens(s: string): string {
+  return s.replace(/([^\s(])\(/g, '$1 (');
+}
+
+function cleanIsPlaceholder(val: string): string {
+  const trimmed = val.trim();
+  if (
+    !trimmed ||
+    /^--\s*(?:nezadáno|obsah této položky nebyl definován)\s*--$/i.test(trimmed) ||
+    /^není zadán[ao]?$/i.test(trimmed)
+  ) {
+    return '';
+  }
+  return trimmed;
+}
+
 /** Parses `/auth/student/terminy_info.pl?termin=<ID>;lang=cz` */
 export function parseExamDetail(html: string, id: string): ExamDetail {
   const $ = loadHtml(html);
@@ -279,7 +304,7 @@ export function parseExamDetail(html: string, id: string): ExamDetail {
     const cells = $(tr).children('td, th');
     if (cells.length >= 2) {
       const k = norm(cells.eq(0).text()).replace(/:$/, '').toLowerCase();
-      const v = multilineText($, cells.eq(1));
+      const v = cleanIsPlaceholder(multilineText($, cells.eq(1)));
       if (k && v && !kv[k]) kv[k] = v;
     }
   });
@@ -292,17 +317,36 @@ export function parseExamDetail(html: string, id: string): ExamDetail {
     return '';
   };
 
+  const druh = pick(/^druh termínu$|^druh/i);
+  const forma = pick(/^forma termínu$|^forma$/i);
+  const kind = druh && forma ? `${druh} (${forma})` : druh || forma;
+
+  const regCount = pick(/^právě přihlášeno/i);
+  const maxCap = pick(/^kapacita termínu$|^kapacita/i);
+  const capacity =
+    regCount && maxCap && !maxCap.includes('/')
+      ? `${regCount}/${maxCap}`
+      : pick(/^kapacita|přihlášeno|počet/i);
+
+  const reqParts: string[] = [];
+  const explicitReq = pick(/podmínk|požadavk/i);
+  if (explicitReq) reqParts.push(explicitReq);
+  const creditReq = pick(/^požadován zápočet/i);
+  if (creditReq && /^ano$/i.test(creditReq)) reqParts.push('Požadován zápočet');
+  const groupReq = pick(/^skupina studentů/i);
+  if (groupReq && !/^všechny skupiny$/i.test(groupReq)) reqParts.push(`Skupina: ${groupReq}`);
+
   return {
     id,
-    subject: pick(/^předmět/i),
-    date: pick(/^datum|^termín/i),
+    subject: pick(/^termín pro předmět|^předmět/i),
+    date: pick(/^termín vypisován na|^datum|^kdy/i),
     duration: pick(/délka|trvání/i),
-    room: pick(/^místnost|^kde/i),
-    teacher: pick(/vyučující|vypsal|zkoušející/i),
-    kind: pick(/druh|forma/i),
-    note: pick(/poznámka|popis|informace/i),
-    capacity: pick(/kapacita|přihlášeno|počet/i),
-    requirements: pick(/podmínk|požadavk/i),
+    room: pick(/^místo konání|^místnost|^kde/i),
+    teacher: pick(/vypsal|vyučující|zkoušející/i),
+    kind,
+    note: pick(/^poznámka|^popis|^informace/i),
+    capacity,
+    requirements: reqParts.join('\n'),
   };
 }
 
@@ -310,12 +354,28 @@ export function parseExamDetail(html: string, id: string): ExamDetail {
 export function parseExamBlockReasons(html: string): string[] {
   const $ = loadHtml(html);
   const reasons: string[] = [];
+
+  // Primary IS layout: <table><tr><td><b>Důvod: </b></td><td>line 1<br>line 2</td></tr></table>
+  $('table tr').each((_, tr) => {
+    const cells = $(tr).children('td, th');
+    if (cells.length >= 2 && /^důvod\s*:?$/i.test(norm(cells.eq(0).text()))) {
+      const text = multilineText($, cells.eq(1));
+      for (const line of text.split('\n')) {
+        const clean = norm(line);
+        if (clean && !reasons.includes(clean)) reasons.push(clean);
+      }
+    }
+  });
+
+  if (reasons.length > 0) return reasons.slice(0, 6);
+
+  // Fallback for alternative message box layouts
   $('div.uis_msg, ul li, p').each((_, el) => {
     const t = norm($(el).text());
     if (
       t.length > 8 &&
       t.length < 300 &&
-      /nelze|nemůže|nesplňuj|kapacit|termín|přihlás|odhlás|koliz|zapsán|uzavřen|vyprš/i.test(t)
+      /nelze|nemůže|nesplňuj|kapacit|termín|přihlás|odhlás|koliz|zapsán|uzavřen|vyprš|obsazen/i.test(t)
     ) {
       if (!reasons.includes(t)) reasons.push(t);
     }

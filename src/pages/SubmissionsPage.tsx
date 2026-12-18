@@ -184,7 +184,7 @@ export function SubmissionsPage() {
                     )}
 
                     {item.instructions && (
-                      <p className="text-xs text-muted-foreground leading-relaxed">
+                      <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-line">
                         {item.instructions}
                       </p>
                     )}

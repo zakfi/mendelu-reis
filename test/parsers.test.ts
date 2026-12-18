@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { assertReadOnlyIsUrl, ensureLangCz, isLoginHtml, UnsafeIsUrlError } from '../server/isClient.js';
 import { parseMojeStudium } from '../server/parsers/auth.js';
-import { parseExamDetail, parseExamListTab1 } from '../server/parsers/exams.js';
+import {
+  parseExamBlockReasons,
+  parseExamDetail,
+  parseExamHistoryTab2,
+  parseExamListTab1,
+  parseSubjectsWithoutTermsTab3,
+} from '../server/parsers/exams.js';
 import { parseFolderPage } from '../server/parsers/files.js';
 import { parsePeopleSearch, parsePersonProfile } from '../server/parsers/people.js';
 import { generateScheduleIcs, parseScheduleList, parseTeachingWeeks } from '../server/parsers/schedule.js';
@@ -316,5 +322,98 @@ describe('HTML parsers for IS MENDELU', () => {
     );
     expect(person.email).toBe('dvorak@mendelu.cz');
     expect(person.teamsUrl).toContain('dvorak%40mendelu.cz');
+  });
+
+  it('parses exact live IS shapes for terminy_info, zobraz_duvod, exam tabs 2/3, clovek.pl and dok_server title', () => {
+    const liveDetail = parseExamDetail(`
+      <table>
+        <tr><td>Termín pro předmět:</td><td>Veřejná správa</td></tr>
+        <tr><td>Termín vypsal:</td><td>doc. JUDr. Ing. Radek Jurčík, Ph.D.</td></tr>
+        <tr><td>Druh termínu:</td><td>zkouška</td></tr>
+        <tr><td>Forma termínu:</td><td>písemná</td></tr>
+        <tr><td>Délka trvání akce:</td><td>60 minut</td></tr>
+        <tr><td>Termín vypisován na:</td><td>21. 12. 2026, 11:00 (po)</td></tr>
+        <tr><td>Místo konání:</td><td>kancelář zkoušejícího</td></tr>
+        <tr><td>Právě přihlášeno na termínu:</td><td>5</td></tr>
+        <tr><td>Kapacita termínu:</td><td>50</td></tr>
+        <tr><td>Požadován zápočet:</td><td>ano</td></tr>
+        <tr><td>Poznámka:</td><td>-- nezadáno --</td></tr>
+      </table>
+    `, '346536');
+    expect(liveDetail.subject).toBe('Veřejná správa');
+    expect(liveDetail.date).toBe('21. 12. 2026, 11:00 (po)');
+    expect(liveDetail.room).toBe('kancelář zkoušejícího');
+    expect(liveDetail.kind).toBe('zkouška (písemná)');
+    expect(liveDetail.capacity).toBe('5/50');
+    expect(liveDetail.note).toBe('');
+    expect(liveDetail.requirements).toContain('Požadován zápočet');
+
+    const reasons = parseExamBlockReasons(`
+      <table><tbody><tr>
+        <td><b>Důvod: </b></td>
+        <td>Existuje přihlášení na termín stejného druhu, ze kterého se lze odhlásit.<br>Tento termín je již obsazený.</td>
+      </tr></tbody></table>
+    `);
+    expect(reasons).toEqual([
+      'Existuje přihlášení na termín stejného druhu, ze kterého se lze odhlásit.',
+      'Tento termín je již obsazený.',
+    ]);
+
+    const history = parseExamHistoryTab2(`
+      <table id="table_1">
+        <thead><tr><th>Poř.</th><th>Zúč.</th><th>Kód</th><th>Předmět</th><th>Datum termínu</th><th>Kde</th><th>Druh (forma)</th><th>Vypsal</th></tr></thead>
+        <tbody><tr>
+          <td>1.</td>
+          <td><span data-sysid="termin-absolvovany" aria-label="Absolvovaný termín"></span></td>
+          <td>EBC-ST</td><td>Statistika</td><td>18.11.2026 09:25 (st)</td><td>Studovna</td>
+          <td>zápočet - průběžný(písemná)</td><td>V. Blašková</td>
+        </tr></tbody>
+      </table>
+    `);
+    expect(history).toHaveLength(1);
+    expect(history[0].kind).toBe('zápočet - průběžný (písemná)');
+    expect(history[0].result).toBe('Absolvovaný termín');
+
+    const without = parseSubjectsWithoutTermsTab3(`
+      <table>
+        <thead><tr><th>Kód</th><th>Předmět</th><th>Garant</th></tr></thead>
+        <tbody><tr><td>EBC-BS</td><td><a href="syllabus.pl?predmet=99">Bakalářský seminář</a></td><td>prof. Petr David</td></tr></tbody>
+      </table>
+    `);
+    expect(without).toHaveLength(1);
+    expect(without[0].completion).toBe('prof. Petr David');
+
+    const teacher = parsePersonProfile(`
+      <h1></h1>
+      <table><tr><td></td><td>
+        <table>
+          <tr><td>doc. Ing. Mgr. Jiří Čeněk, Ph.D.</td></tr>
+          <tr><td>Identifikační číslo: 47871</td></tr>
+          <tr><td>Univerzitní e-mail: jiri.cenek [at] mendelu.cz</td></tr>
+          <tr><td>Akademický pracovník - docent - Ústav sociálních studií (FRRMS)</td></tr>
+        </table>
+      </td></tr></table>
+      <table>
+        <tr><td>Telefon do zaměstnání:</td><td>+420 545 136 321</td></tr>
+        <tr><td>Adresa pracoviště:</td><td>ÚSS FRRMS, tř. Generála Píky 7, 61300 Brno</td></tr>
+        <tr><td>Označení kanceláře:</td><td>BN01N3021 (Z3.21)</td></tr>
+      </table>
+    `, '47871');
+    expect(teacher.name).toBe('doc. Ing. Mgr. Jiří Čeněk, Ph.D.');
+    expect(teacher.email).toBe('jiri.cenek@mendelu.cz');
+    expect(teacher.teamsUrl).toBe('https://teams.microsoft.com/l/chat/0/0?users=jiri.cenek%40mendelu.cz');
+    expect(teacher.phone).toBe('+420 545 136 321');
+    expect(teacher.office).toBe('BN01N3021 (Z3.21)');
+    expect(teacher.departments).toEqual(['ÚSS FRRMS, tř. Generála Píky 7, 61300 Brno']);
+    expect(teacher.roles).toEqual(['Akademický pracovník - docent - Ústav sociálních studií (FRRMS)']);
+
+    const liveFolder = parseFolderPage(`
+      <div id="stranka"><main>
+        <b>Strom dokumentů</b>
+        <b>Zobrazení dokumentů</b>
+        <div class="small"><span class="small">Tato stránka zobrazuje dokumenty a podsložky, které jsou ve složce EBC-ST Statistika. Správci této složky jsou: prof. Petr David.</span></div>
+      </main></div>
+    `, '155502');
+    expect(liveFolder.title).toBe('EBC-ST Statistika');
   });
 });

@@ -60,6 +60,11 @@ export function parsePeopleSearch(html: string): PersonSummary[] {
   return results.slice(0, 40);
 }
 
+function deobfuscateEmail(raw: string): string {
+  const normalized = raw.replace(/\s*(?:\[at\]|\(at\)|\[zavinac\])\s*/gi, '@');
+  return normalized.match(/[\w.+-]+@[\w.-]+\.\w+/)?.[0] ?? '';
+}
+
 /**
  * Parses `/auth/lide/clovek.pl?id=<ID>;lang=cz`
  */
@@ -76,6 +81,35 @@ export function parsePersonProfile(html: string, id: string): PersonProfile {
     }
   });
 
+  // Extract live IS top identity card table (single-column rows: Name / Identifikační číslo / Univerzitní e-mail / Role)
+  let headerName = '';
+  let headerEmail = '';
+  const headerRoles: string[] = [];
+
+  $('table').each((_, tbl) => {
+    if (headerName) return;
+    const $tbl = $(tbl);
+    if ($tbl.find('table').length > 0) return; // target innermost identity card table
+    const rowLines = $tbl
+      .find('tr')
+      .map((__, tr) => norm($(tr).text()))
+      .get()
+      .filter(Boolean);
+    const idIdx = rowLines.findIndex((line) => /^Identifikační číslo:/i.test(line));
+    if (idIdx < 0) return;
+
+    if (idIdx > 0) headerName = rowLines[idIdx - 1];
+    for (let i = idIdx + 1; i < rowLines.length; i++) {
+      const line = rowLines[i];
+      if (/e-?mail/i.test(line)) {
+        const parsed = deobfuscateEmail(line);
+        if (parsed) headerEmail = parsed;
+      } else if (!/^Uživatel\s/i.test(line)) {
+        headerRoles.push(line);
+      }
+    }
+  });
+
   const pick = (...patterns: RegExp[]) => {
     for (const p of patterns) {
       const hit = Object.entries(kv).find(([k]) => p.test(k));
@@ -84,22 +118,37 @@ export function parsePersonProfile(html: string, id: string): PersonProfile {
     return '';
   };
 
+  const headingName = norm($('h1, h2, .vizitka-jmeno').first().text());
   const name =
-    norm($('h1, h2, .vizitka-jmeno').first().text()) ||
+    (headingName && !/^Lidé$|^Osobní stránka$/i.test(headingName) ? headingName : '') ||
+    headerName ||
     pick(/^jméno|^osoba/i) ||
     `Osoba #${id}`;
 
   const mailto = $('a[href^="mailto:"]').first().attr('href')?.replace(/^mailto:/i, '') ?? '';
-  const email = mailto || pick(/e-?mail/i).match(/[\w.+-]+@[\w.-]+\.\w+/)?.[0] || '';
-  const login = pick(/uživatelské jméno|login|učo/i) || (email.endsWith('@mendelu.cz') ? email.split('@')[0] : '');
-  const phone = pick(/telefon|tel\./i);
-  const office = pick(/místnost|kancelář|pracovna/i);
+  const email =
+    deobfuscateEmail(mailto) ||
+    headerEmail ||
+    deobfuscateEmail(pick(/e-?mail/i)) ||
+    '';
+  const login =
+    pick(/uživatelské jméno|login|učo/i) ||
+    (email.endsWith('@mendelu.cz') ? email.split('@')[0] : '');
+
+  const workPhone = pick(/^telefon do zaměstnání|^telefon|^tel\./i);
+  const contactTel = pick(/^kontakt$/i).match(/(?:tel\.?:?\s*)?(\+?[\d\s]{9,})/i)?.[1]?.trim() ?? '';
+  const phone = workPhone || contactTel;
+
+  const office = pick(/označení kanceláře|místnost|kancelář|pracovna/i);
   const consultationHours = pick(/konzultační hodiny|konzultace/i);
 
-  const deptRaw = pick(/pracoviště|fakulta|ústav/i);
+  const deptRaw = pick(/adresa pracoviště|pracoviště|fakulta|ústav/i);
   const departments = deptRaw ? deptRaw.split('\n').map(norm).filter(Boolean) : [];
   const roleRaw = pick(/funkce|zařazení|vztah|studium/i);
-  const roles = roleRaw ? roleRaw.split('\n').map(norm).filter(Boolean) : [];
+  const roles = [
+    ...headerRoles,
+    ...(roleRaw ? roleRaw.split('\n').map(norm).filter(Boolean) : []),
+  ].filter((v, i, arr) => arr.indexOf(v) === i);
 
   return {
     id,

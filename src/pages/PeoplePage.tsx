@@ -160,10 +160,15 @@ export function PeoplePage() {
                     {profile.name.slice(0, 1).toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
-                <div className="min-w-0">
+                <div className="min-w-0 space-y-0.5">
                   <CardTitle className="leading-snug">{profile.name}</CardTitle>
                   {profile.login && (
                     <CardDescription className="font-mono text-xs">{profile.login}</CardDescription>
+                  )}
+                  {profile.roles.length > 0 && (
+                    <p className="text-xs text-muted-foreground leading-snug pt-0.5">
+                      {profile.roles.join(' · ')}
+                    </p>
                   )}
                 </div>
               </CardHeader>
@@ -209,7 +214,7 @@ export function PeoplePage() {
                       <Clock className="size-4 text-primary shrink-0 mt-0.5" />
                       <div>
                         <div className="text-muted-foreground mb-0.5">Konzultační hodiny</div>
-                        <div>{profile.consultationHours}</div>
+                        <div className="whitespace-pre-line">{profile.consultationHours}</div>
                       </div>
                     </div>
                   )}

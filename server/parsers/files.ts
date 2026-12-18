@@ -20,10 +20,30 @@ export function parseFolderPage(
 ): FolderPayload & { pages: number } {
   const $ = loadHtml(html);
 
-  const cleanHeading = norm(
-    $('#stranka main > b, #stranka > b, h1, h2, .breadcrumb-item.active').first().text()
-  );
-  const title = cleanHeading || norm($('title').text()) || `Složka #${folderId}`;
+  // Live IS puts the real folder name in `.small`: "...které jsou ve složce <NAME>. Správci této složky..."
+  const smallText = norm($('#stranka .small').first().text());
+  const fromSmall =
+    smallText.match(/ve složce\s+(.+?)\.\s*(?:Správci|Pokud|$)/i)?.[1]?.trim() ?? '';
+
+  const isGenericHeading = (t: string) =>
+    !t ||
+    /^(?:strom dokumentů|zobrazení dokumentů|operace ve složce|dokumentový server|univerzitní informační systém)$/i.test(
+      t
+    );
+
+  let cleanHeading = '';
+  $('#stranka main > b, #stranka > b, h1, h2, .breadcrumb-item.active').each((_, el) => {
+    if (cleanHeading) return;
+    const t = norm($(el).text());
+    if (!isGenericHeading(t)) cleanHeading = t;
+  });
+
+  const pageTitle = norm($('title').text());
+  const title =
+    fromSmall ||
+    cleanHeading ||
+    (!isGenericHeading(pageTitle) ? pageTitle : '') ||
+    `Složka #${folderId}`;
 
   const tables = readTables($);
 
