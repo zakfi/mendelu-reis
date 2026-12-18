@@ -289,19 +289,24 @@ export function parseStudentListLinks(html: string): Map<string, ListSubjectLink
  */
 export function parseContinuousAssessment(html: string): ContinuousSheet[] {
   const $ = loadHtml(html);
-  const root = $('#stranka').length ? $('#stranka') : $('body');
+  const root = $('#stranka main').length
+    ? $('#stranka main')
+    : $('#stranka').length
+      ? $('#stranka')
+      : $('body');
   const sheets: ContinuousSheet[] = [];
 
   let currentSection = 'Průběžné hodnocení';
   let currentTitle = '';
 
-  // Walk direct elements inside main content to collect sections, titles, tables, empty notes
-  const nodes = root.find('big, b, table, p, div.uis_msg');
+  const nodes = root.find('big, b, table');
   const seenTables = new Set<unknown>();
 
   nodes.each((_, node) => {
     const tag = node.tagName?.toLowerCase();
     const $node = $(node);
+
+    if ($node.closest('#titulek, .portal_menu, .small').length) return;
 
     if (tag === 'big') {
       const t = norm($node.text());
@@ -313,6 +318,25 @@ export function parseContinuousAssessment(html: string): ContinuousSheet[] {
       const t = norm($node.text());
       if (t && t.length > 2) {
         currentTitle = t;
+        // Check if immediately followed by "V tomto archu nemáte dosud zadány žádné hodnoty."
+        let nextSib = node.nextSibling;
+        let lookahead = '';
+        let hops = 0;
+        while (nextSib && hops < 4) {
+          if (nextSib.type === 'text') lookahead += nextSib.data ?? '';
+          else if (nextSib.type === 'tag' && nextSib.name === 'table') break;
+          nextSib = nextSib.nextSibling;
+          hops++;
+        }
+        if (/nemáte dosud zadány žádné hodnoty/i.test(lookahead)) {
+          sheets.push({
+            section: currentSection,
+            title: currentTitle,
+            headers: [],
+            rows: [],
+            emptyMessage: 'V tomto archu zatím nemáš zadány žádné hodnoty.',
+          });
+        }
       }
       return;
     }
@@ -385,17 +409,40 @@ export function parseETests(html: string): ETestResult[] {
 
 /**
  * Parses `/auth/katalog/syllabus.pl?predmet=<ID>;lang=cz`
+ * Handles both 2-column key/value rows AND IS's `colspan="2"` heading row + next-row body layout.
  */
 export function parseSyllabus(html: string, subjectId: string): SyllabusInfo {
   const $ = loadHtml(html);
   const kv: Record<string, string> = {};
 
-  $('table tr').each((_, tr) => {
-    const cells = $(tr).children('td, th');
-    if (cells.length >= 2) {
-      const k = norm(cells.eq(0).text()).replace(/:$/, '').toLowerCase();
-      const v = multilineText($, cells.eq(1));
-      if (k && v && !kv[k]) kv[k] = v;
+  $('table').each((_, tableEl) => {
+    const $tbl = $(tableEl);
+    if ($tbl.hasClass('portal_menu')) return;
+    // Only walk direct rows of this table (avoid nested syllabus sub-tables overwriting keys)
+    const directRows = $tbl.children('tbody').length
+      ? $tbl.children('tbody').children('tr')
+      : $tbl.children('tr');
+
+    const rowsArr = directRows.toArray();
+    for (let i = 0; i < rowsArr.length; i++) {
+      const $tr = $(rowsArr[i]);
+      const cells = $tr.children('td, th');
+      if (cells.length >= 2) {
+        const k = norm(cells.eq(0).text()).replace(/:$/, '').toLowerCase();
+        const v = multilineText($, cells.eq(1));
+        if (k && v && !kv[k]) kv[k] = v;
+      } else if (cells.length === 1) {
+        const cell = cells.eq(0);
+        const label = norm(cell.find('b').first().text()).replace(/:$/, '').toLowerCase();
+        if (label && label.length >= 3 && norm(cell.text()).replace(/:$/, '').toLowerCase() === label) {
+          // Next row holds the section content!
+          if (i + 1 < rowsArr.length) {
+            const nextRow = $(rowsArr[i + 1]);
+            const val = multilineText($, nextRow);
+            if (val && !kv[label]) kv[label] = val;
+          }
+        }
+      }
     }
   });
 
@@ -407,46 +454,86 @@ export function parseSyllabus(html: string, subjectId: string): SyllabusInfo {
     return '';
   };
 
-  const titleText = norm($('h1, h2, #titulek').first().text());
-  const teachersRaw = pick(/vyučující|přednášející|cvičící/i);
+  const titleText = norm($('h1, h2').first().text());
+  const teachersRaw = pick(/^vyučující|přednášející|cvičící/i);
   const teachers = teachersRaw
     ? teachersRaw.split(/[\n,]+/).map(norm).filter(Boolean)
     : [];
 
+  const completionAndCredits = pick(/způsob ukončení a počet kreditů/i);
+  const creditsMatch = completionAndCredits.match(/(\d+\s*kredit[ůy]?)/i);
+
   return {
-    code: pick(/^kód/i),
-    name: pick(/^název předmětu|^předmět/i) || titleText,
-    credits: pick(/kredit/i),
-    completion: pick(/ukončení|způsob zakončení/i),
+    code: pick(/^kód předmětu|^kód/i),
+    name: pick(/^název předmětu česky|^název předmětu|^předmět/i) || titleText,
+    credits: pick(/^kredit|^počet kreditů/i) || (creditsMatch ? creditsMatch[1] : completionAndCredits),
+    completion: pick(/^ukončení|^způsob zakončení/i) || completionAndCredits,
     garant: pick(/garant/i),
     teachers,
-    annotation: pick(/anotace|charakteristika|obsah předmětu/i),
-    objectives: pick(/cíl předmětu|cíle|výsledky učení/i),
-    requirements: pick(/požadavky|podmínky ukončení|hodnocení/i),
+    annotation: pick(/obsah předmětu|anotace|charakteristika/i),
+    objectives: pick(/cíl předmětu|cíle|studijní výstupy|výsledky učení/i),
+    requirements: pick(/požadavky|podmínky ukončení|způsob hodnocení|hodnocení/i),
     literature: pick(/literatura/i),
     isUrl: `${IS_ORIGIN}/auth/katalog/syllabus.pl?predmet=${encodeURIComponent(subjectId)};lang=cz`,
   };
 }
 
 /**
- * Parses `/auth/student/hodnoceni.pl?...;predmet=<ID>;lang=cz`
+ * Discovers faculty numeric ID from `/auth/student/hodnoceni.pl?lang=cz`
+ */
+export function parseFacultyIdFromHodnoceni(html: string, facultyHint: string): string | null {
+  const $ = loadHtml(html);
+  const hint = norm(facultyHint).toLowerCase();
+  let matched: string | null = null;
+  const fallbackMap: Record<string, string> = {
+    af: '1',
+    pef: '2',
+    ldf: '3',
+    zf: '4',
+    frrms: '5',
+    icv: '6',
+  };
+
+  $('a[href*="fakulta="]').each((_, a) => {
+    if (matched) return;
+    const href = $(a).attr('href') ?? '';
+    const fid = paramFromUrl(href, 'fakulta');
+    const txt = norm($(a).text()).toLowerCase();
+    if (!fid) return;
+    if (hint && (txt.includes(hint) || (hint === 'pef' && txt.includes('provozně ekonom')) || (hint === 'af' && txt.includes('agronom')) || (hint === 'ldf' && txt.includes('lesnick')) || (hint === 'zf' && txt.includes('zahradn')) || (hint === 'frrms' && txt.includes('regionálního')))) {
+      matched = fid;
+    }
+  });
+
+  if (matched) return matched;
+  const code = hint.split(/\s+/)[0];
+  return fallbackMap[code] ?? null;
+}
+
+/**
+ * Parses `/auth/student/hodnoceni.pl?fakulta=...;obdobi=...;predmet=<ID>;lang=cz`
  */
 export function parsePassRate(html: string): { headers: string[]; rows: PassRateRow[] } | null {
   const $ = loadHtml(html);
   const tables = readTables($);
-  const tbl = tables.find((t) => t.col('Termín') >= 0);
+  const tbl = tables.find(
+    (t) =>
+      t.col('Termín') >= 0 ||
+      (t.colMatching(/^(A|zap|započteno)$/i) >= 0 && t.colMatching(/^(F|nezap|nezapočteno)$/i) >= 0)
+  );
   if (!tbl || tbl.rows.length === 0) return null;
 
+  const termCol = tbl.col('Termín') >= 0 ? tbl.col('Termín') : 0;
   const rows: PassRateRow[] = tbl.rows.map((row) => {
     const values: Record<string, string> = {};
     let term = '';
     tbl.headers.forEach((h, i) => {
       const val = norm(cellAt(row, i)?.text());
-      if (i === tbl.col('Termín')) term = val;
-      else values[h] = val;
+      if (i === termCol) term = val;
+      else if (h) values[h] = val;
     });
-    return { term, values };
+    return { term: term || 'Celkem', values };
   });
 
-  return { headers: tbl.headers.filter((h) => h !== 'Termín'), rows };
+  return { headers: tbl.headers.filter((h, i) => i !== termCol && Boolean(h)), rows };
 }

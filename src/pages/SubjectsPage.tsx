@@ -342,7 +342,7 @@ export function SubjectsPage() {
 
       {/* Subject Detail Sheet */}
       <Sheet open={Boolean(activeSubject)} onOpenChange={(open) => !open && setActiveSubject(null)}>
-        <SheetContent className="sm:max-w-2xl overflow-y-auto">
+        <SheetContent className="data-[side=right]:sm:max-w-2xl overflow-y-auto">
           {activeSubject && (
             <>
               <SheetHeader className="pr-14">
@@ -378,24 +378,26 @@ export function SubjectsPage() {
                   onValueChange={(v) => setDetailTab(v as DetailTab)}
                   className="space-y-4"
                 >
-                  <TabsList variant="line" className="w-full justify-start border-b">
-                    <TabsTrigger value="continuous">
-                      <ClipboardList />
-                      Průběžné
-                    </TabsTrigger>
-                    <TabsTrigger value="tests">
-                      <Award />
-                      E-testy
-                    </TabsTrigger>
-                    <TabsTrigger value="syllabus">
-                      <BookOpen />
-                      Sylabus
-                    </TabsTrigger>
-                    <TabsTrigger value="passrate">
-                      <BarChart3 />
-                      Úspěšnost
-                    </TabsTrigger>
-                  </TabsList>
+                  <div className="overflow-x-auto">
+                    <TabsList variant="line" className="w-full justify-start border-b">
+                      <TabsTrigger value="continuous">
+                        <ClipboardList />
+                        Průběžné
+                      </TabsTrigger>
+                      <TabsTrigger value="tests">
+                        <Award />
+                        E-testy
+                      </TabsTrigger>
+                      <TabsTrigger value="syllabus">
+                        <BookOpen />
+                        Sylabus
+                      </TabsTrigger>
+                      <TabsTrigger value="passrate">
+                        <BarChart3 />
+                        Úspěšnost
+                      </TabsTrigger>
+                    </TabsList>
+                  </div>
 
                   {loadingDetail ? (
                     <div className="space-y-3 pt-2">
@@ -417,28 +419,32 @@ export function SubjectsPage() {
                                 <CardTitle>{sheet.title}</CardTitle>
                               </CardHeader>
                               <CardContent>
-                                <Table>
-                                  {sheet.headers.length > 0 && (
-                                    <TableHeader>
-                                      <TableRow>
-                                        {sheet.headers.map((h, i) => (
-                                          <TableHead key={i}>{h}</TableHead>
-                                        ))}
-                                      </TableRow>
-                                    </TableHeader>
-                                  )}
-                                  <TableBody>
-                                    {sheet.rows.map((row, rIdx) => (
-                                      <TableRow key={rIdx}>
-                                        {row.map((cell, cIdx) => (
-                                          <TableCell key={cIdx} className="font-mono">
-                                            {cell}
-                                          </TableCell>
-                                        ))}
-                                      </TableRow>
-                                    ))}
-                                  </TableBody>
-                                </Table>
+                                {sheet.emptyMessage ? (
+                                  <p className="text-xs text-muted-foreground">{sheet.emptyMessage}</p>
+                                ) : (
+                                  <Table>
+                                    {sheet.headers.length > 0 && (
+                                      <TableHeader>
+                                        <TableRow>
+                                          {sheet.headers.map((h, i) => (
+                                            <TableHead key={i}>{h}</TableHead>
+                                          ))}
+                                        </TableRow>
+                                      </TableHeader>
+                                    )}
+                                    <TableBody>
+                                      {sheet.rows.map((row, rIdx) => (
+                                        <TableRow key={rIdx}>
+                                          {row.map((cell, cIdx) => (
+                                            <TableCell key={cIdx} className="font-mono">
+                                              {cell}
+                                            </TableCell>
+                                          ))}
+                                        </TableRow>
+                                      ))}
+                                    </TableBody>
+                                  </Table>
+                                )}
                               </CardContent>
                             </Card>
                           ))
@@ -538,10 +544,23 @@ export function SubjectsPage() {
                         )}
                       </TabsContent>
 
-                      <TabsContent value="passrate">
+                      <TabsContent value="passrate" className="space-y-3">
                         {!detail?.passRate ? (
-                          <div className="py-10 text-center text-muted-foreground">
-                            Statistiky úspěšnosti nejsou k dispozici.
+                          <div className="py-10 text-center text-muted-foreground space-y-3">
+                            <p>Statistiky úspěšnosti pro toto období v IS zatím nejsou k dispozici.</p>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              render={
+                                <a
+                                  href="https://is.mendelu.cz/auth/student/hodnoceni.pl?lang=cz"
+                                  target="_blank"
+                                  rel="noreferrer"
+                                />
+                              }
+                            >
+                              Otevřít úspěšnost v IS <ExternalLink />
+                            </Button>
                           </div>
                         ) : (
                           <Card size="sm">

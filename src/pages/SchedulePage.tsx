@@ -585,7 +585,7 @@ export function SchedulePage() {
 
       {/* Event Detail Sheet */}
       <Sheet open={Boolean(selectedEvent)} onOpenChange={(open) => !open && setSelectedEvent(null)}>
-        <SheetContent className="sm:max-w-md overflow-y-auto">
+        <SheetContent className="data-[side=right]:sm:max-w-md overflow-y-auto">
           {selectedEvent && (
             <>
               <SheetHeader>

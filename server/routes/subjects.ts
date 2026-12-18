@@ -6,6 +6,7 @@ import {
   parseContinuousAssessment,
   parseEindex,
   parseETests,
+  parseFacultyIdFromHodnoceni,
   parsePassRate,
   parseStudentListLinks,
   parseStudyOverview,
@@ -173,6 +174,18 @@ subjectsRouter.get('/', async (req, res) => {
   }
 });
 
+async function resolveFacultyId(session: ProxySession, facultyHint: string): Promise<string | null> {
+  const key = `faculty-id:${facultyHint}`;
+  const cached = getCached<string | null>(session, key);
+  if (cached !== null) return cached;
+  return singleflight(session, key, async () => {
+    const html = await fetchIsHtml('/auth/student/hodnoceni.pl', session.uisAuth).catch(() => '');
+    const id = parseFacultyIdFromHodnoceni(html, facultyHint);
+    if (id) setCached(session, key, id, 1000 * 60 * 60 * 24);
+    return id;
+  });
+}
+
 subjectsRouter.get('/:id/detail', async (req, res) => {
   const session = getSession(req);
   if (!session || (!session.demo && !session.uisAuth)) {
@@ -186,33 +199,49 @@ subjectsRouter.get('/:id/detail', async (req, res) => {
     return;
   }
 
-  const cacheKey = `subject-detail:${subjectId}:${session.activeStudiumId}:${session.activeObdobiId}`;
-  if (req.query.refresh !== '1') {
-    const cached = getCached<SubjectDetailPayload>(session, cacheKey);
-    if (cached) {
-      res.json(cached);
-      return;
-    }
-  }
-
-  const studiumId = session.activeStudiumId ?? '';
-  const obdobiId = session.activeObdobiId ?? '';
-  const baseParams = [
-    studiumId ? `studium=${encodeURIComponent(studiumId)}` : '',
-    obdobiId ? `obdobi=${encodeURIComponent(obdobiId)}` : '',
-    `predmet=${encodeURIComponent(subjectId)}`,
-  ]
-    .filter(Boolean)
-    .join(';');
-
   try {
-    await ensureSessionUser(session);
+    const user = await ensureSessionUser(session);
+    const studiumId = session.activeStudiumId ?? '';
+    const obdobiId = session.activeObdobiId ?? '';
+    const cacheKey = `subject-detail:${subjectId}:${studiumId}:${obdobiId}`;
+    if (req.query.refresh !== '1') {
+      const cached = getCached<SubjectDetailPayload>(session, cacheKey);
+      if (cached) {
+        res.json(cached);
+        return;
+      }
+    }
+
+    const baseParams = [
+      studiumId ? `studium=${encodeURIComponent(studiumId)}` : '',
+      obdobiId ? `obdobi=${encodeURIComponent(obdobiId)}` : '',
+      `predmet=${encodeURIComponent(subjectId)}`,
+    ]
+      .filter(Boolean)
+      .join(';');
+
+    const facultyId = await resolveFacultyId(
+      session,
+      user.activeStudy.faculty || user.studyLabel || ''
+    );
+
+    const hodnoceniUrl = [
+      facultyId ? `fakulta=${encodeURIComponent(facultyId)}` : '',
+      obdobiId ? `obdobi=${encodeURIComponent(obdobiId)}` : '',
+      'odkud=',
+      'program=0',
+      `predmet=${encodeURIComponent(subjectId)}`,
+      'pismeno=',
+    ]
+      .filter(Boolean)
+      .join(';');
+
     const [syllabusHtml, contHtml, testHtml, listMap, passHtml] = await Promise.all([
       fetchIsHtml(`/auth/katalog/syllabus.pl?predmet=${encodeURIComponent(subjectId)}`, session.uisAuth).catch(() => ''),
       fetchIsHtml(`/auth/student/list.pl?${baseParams};prubezne=1`, session.uisAuth).catch(() => ''),
       fetchIsHtml(`/auth/student/list.pl?${baseParams};test=1`, session.uisAuth).catch(() => ''),
       fetchListLinksShared(session, studiumId, obdobiId, false).catch(() => new Map()),
-      fetchIsHtml(`/auth/student/hodnoceni.pl?${obdobiId ? `obdobi=${encodeURIComponent(obdobiId)};` : ''}predmet=${encodeURIComponent(subjectId)}`, session.uisAuth).catch(() => ''),
+      fetchIsHtml(`/auth/student/hodnoceni.pl?${hodnoceniUrl}`, session.uisAuth).catch(() => ''),
     ]);
 
     const listLinks = listMap.get(subjectId);

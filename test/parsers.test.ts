@@ -5,7 +5,14 @@ import { parseExamDetail, parseExamListTab1 } from '../server/parsers/exams.js';
 import { parseFolderPage } from '../server/parsers/files.js';
 import { parsePeopleSearch, parsePersonProfile } from '../server/parsers/people.js';
 import { generateScheduleIcs, parseScheduleList, parseTeachingWeeks } from '../server/parsers/schedule.js';
-import { parseContinuousAssessment, parseEindex, parseETests, parseSyllabus } from '../server/parsers/subjects.js';
+import {
+  parseContinuousAssessment,
+  parseEindex,
+  parseETests,
+  parseFacultyIdFromHodnoceni,
+  parsePassRate,
+  parseSyllabus,
+} from '../server/parsers/subjects.js';
 import { parseSubmissions } from '../server/parsers/submissions.js';
 
 describe('isClient safety & helpers', () => {
@@ -187,14 +194,19 @@ describe('HTML parsers for IS MENDELU', () => {
     expect(eindex.periodAverage).toBe(1.5);
 
     const cont = parseContinuousAssessment(`
-      <div id="stranka">
+      <div id="stranka"><main>
+        <div class="small">sčítána pouze čísla zobrazená <b>modře</b>.</div>
         <big><b>Archy ze cvičení</b></big>
         <b>Body 1</b>
         <table><tr><th>Úloha 1</th><th>Součet</th></tr><tr><td>8</td><td>8</td></tr></table>
-      </div>
+        <b>Semestrální projekt</b><br/>V tomto archu nemáte dosud zadány žádné hodnoty.
+      </main></div>
     `);
-    expect(cont).toHaveLength(1);
+    expect(cont).toHaveLength(2);
+    expect(cont[0].title).toBe('Body 1');
     expect(cont[0].rows[0]).toEqual(['8', '8']);
+    expect(cont[1].title).toBe('Semestrální projekt');
+    expect(cont[1].emptyMessage).toContain('žádné hodnoty');
 
     const tests = parseETests(`
       <table>
@@ -204,11 +216,33 @@ describe('HTML parsers for IS MENDELU', () => {
     `);
     expect(tests[0].points).toBe('18');
 
-    const syl = parseSyllabus(
-      '<table><tr><td>Garant:</td><td>doc. Dvořák</td></tr><tr><td>Anotace:</td><td>Obsah kurzu</td></tr></table>',
-      '101'
-    );
+    const syl = parseSyllabus(`
+      <table><tbody>
+        <tr><td><b>Kód předmětu:</b></td><td>EBC-ALG</td></tr>
+        <tr><td><b>Název předmětu česky:</b></td><td>Algoritmy</td></tr>
+        <tr><td><b>Způsob ukončení a počet kreditů:</b></td><td><b>zkouška (6 kreditů)</b></td></tr>
+        <tr><td><b>Garant předmětu:</b></td><td>doc. Dvořák</td></tr>
+        <tr><td colspan="2"><b><span>Cíl předmětu a studijní výstupy:</span></b></td></tr>
+        <tr><td colspan="2">Naučit se algoritmy.<br/>Umět je zapsat.</td></tr>
+        <tr><td colspan="2"><b><span>Obsah předmětu:</span></b></td></tr>
+        <tr><td colspan="2">1. Úvod do algoritmizace</td></tr>
+      </tbody></table>
+    `, '101');
     expect(syl.garant).toBe('doc. Dvořák');
+    expect(syl.credits).toContain('6 kreditů');
+    expect(syl.objectives).toContain('Naučit se algoritmy.');
+    expect(syl.annotation).toContain('Úvod do algoritmizace');
+
+    expect(
+      parseFacultyIdFromHodnoceni('<a href="hodnoceni.pl?fakulta=2">Provozně ekonomická fakulta</a>', 'PEF')
+    ).toBe('2');
+    const pass = parsePassRate(`
+      <table>
+        <tr class="zahlavi"><th>Termín</th><th>zap</th><th>nezap</th></tr>
+        <tr><td>1. pokus</td><td>45</td><td>5</td></tr>
+      </table>
+    `);
+    expect(pass?.rows[0]).toEqual({ term: '1. pokus', values: { zap: '45', nezap: '5' } });
 
     const folder = parseFolderPage(`
       <div id="stranka"><main>
