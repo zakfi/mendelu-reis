@@ -185,7 +185,7 @@ export function generateScheduleIcs(events: ScheduleEvent[], calendarName = 'Roz
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//mendelu-reis//IS MENDELU Wrapper//CS',
+    'PRODID:-//Prehledny IS//IS MENDELU Wrapper//CS',
     'CALSCALE:GREGORIAN',
     `X-WR-CALNAME:${esc(calendarName)}`,
     'X-WR-TIMEZONE:Europe/Prague',
@@ -205,7 +205,7 @@ export function generateScheduleIcs(events: ScheduleEvent[], calendarName = 'Roz
 
     lines.push(
       'BEGIN:VEVENT',
-      `UID:${ev.id.replace(/[^a-zA-Z0-9_.-]/g, '_')}@mendelu-reis`,
+      `UID:${ev.id.replace(/[^a-zA-Z0-9_.-]/g, '_')}@prehledny-is`,
       `DTSTAMP:${stamp}`,
       `DTSTART;TZID=Europe/Prague:${ymd}T${st}`,
       `DTEND;TZID=Europe/Prague:${ymd}T${et}`,

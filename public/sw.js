@@ -1,4 +1,4 @@
-// reIS PWA Service Worker — caches app shell only; never intercepts /api mutations
+// Přehledný IS PWA Service Worker — caches app shell only; never intercepts /api mutations
 const CACHE_NAME = 'prehledny-is-v3';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/icon.svg', '/apple-touch-icon.png', '/icon-192.png', '/favicon.png'];
 

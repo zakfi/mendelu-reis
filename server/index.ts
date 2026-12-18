@@ -61,7 +61,7 @@ function getLanIp(): string | null {
 
 app.listen(PORT, HOST, () => {
   const lan = getLanIp();
-  console.log(`\n🎓 mendelu-reis proxy běží na http://localhost:${PORT}`);
+  console.log(`\n🎓 Přehledný IS proxy běží na http://localhost:${PORT}`);
   if (lan) {
     console.log(`📱 V lokální síti (pro mobil/PWA): http://${lan}:${PORT}`);
   }
