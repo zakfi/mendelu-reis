@@ -497,6 +497,18 @@ export function SubjectsPage() {
                                   <span className="font-medium text-right">{detail.syllabus.garant}</span>
                                 </div>
                               )}
+                              {detail.syllabus.faculty && (
+                                <div className="p-3.5 flex justify-between gap-4">
+                                  <span className="text-muted-foreground">Fakulta</span>
+                                  <span className="text-right">{detail.syllabus.faculty}</span>
+                                </div>
+                              )}
+                              {detail.syllabus.department && (
+                                <div className="p-3.5 flex justify-between gap-4">
+                                  <span className="text-muted-foreground">Ústav</span>
+                                  <span className="text-right">{detail.syllabus.department}</span>
+                                </div>
+                              )}
                               {detail.syllabus.credits && (
                                 <div className="p-3.5 flex justify-between gap-4">
                                   <span className="text-muted-foreground">Kredity</span>
@@ -512,8 +524,8 @@ export function SubjectsPage() {
                             </div>
 
                             {[
-                              { title: 'Anotace / Obsah', text: detail.syllabus.annotation },
                               { title: 'Cíle předmětu', text: detail.syllabus.objectives },
+                              { title: 'Obsah předmětu', text: detail.syllabus.annotation },
                               { title: 'Požadavky na ukončení', text: detail.syllabus.requirements },
                               { title: 'Literatura', text: detail.syllabus.literature },
                             ]
@@ -523,9 +535,27 @@ export function SubjectsPage() {
                                   <h4 className="text-xs font-medium text-muted-foreground">
                                     {sec.title}
                                   </h4>
-                                  <p className="text-sm leading-relaxed whitespace-pre-line rounded-2xl bg-muted/50 p-4">
-                                    {sec.text}
-                                  </p>
+                                  <div className="text-sm leading-6 rounded-2xl bg-muted/50 p-4 space-y-1.5">
+                                    {sec.text.split('\n').map((line, li) => {
+                                      if (!line.trim()) return <div key={li} className="h-1.5" />;
+                                      const isNumberedHeading = /^\d+\.\s/.test(line);
+                                      const isSubItem = /^\s+[a-z]\.\s/.test(line);
+                                      return (
+                                        <p
+                                          key={li}
+                                          className={
+                                            isNumberedHeading
+                                              ? 'font-medium text-foreground'
+                                              : isSubItem
+                                                ? 'pl-4 text-muted-foreground'
+                                                : 'text-foreground/90'
+                                          }
+                                        >
+                                          {line.trim()}
+                                        </p>
+                                      );
+                                    })}
+                                  </div>
                                 </div>
                               ))}
 
@@ -544,10 +574,10 @@ export function SubjectsPage() {
                         )}
                       </TabsContent>
 
-                      <TabsContent value="passrate" className="space-y-3">
+                      <TabsContent value="passrate" className="space-y-4">
                         {!detail?.passRate ? (
                           <div className="py-10 text-center text-muted-foreground space-y-3">
-                            <p>Statistiky úspěšnosti pro toto období v IS zatím nejsou k dispozici.</p>
+                            <p>Statistiky úspěšnosti pro tento předmět nebyly v IS nalezeny.</p>
                             <Button
                               variant="outline"
                               size="sm"
@@ -563,34 +593,82 @@ export function SubjectsPage() {
                             </Button>
                           </div>
                         ) : (
-                          <Card size="sm">
-                            <CardContent>
-                              <Table>
-                                <TableHeader>
-                                  <TableRow>
-                                    <TableHead>Termín</TableHead>
-                                    {detail.passRate.headers.map((h) => (
-                                      <TableHead key={h} className="text-center font-mono">
-                                        {h}
-                                      </TableHead>
+                          <>
+                            {detail.passRate.summary && detail.passRate.summary.total > 0 && (
+                              <Card size="sm">
+                                <CardHeader>
+                                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                                    <CardTitle className="text-2xl font-mono text-primary">
+                                      {detail.passRate.summary.passPercent ?? 0} % úspěšnost
+                                    </CardTitle>
+                                    {detail.passRate.periodLabel && (
+                                      <Badge variant="secondary">{detail.passRate.periodLabel}</Badge>
+                                    )}
+                                  </div>
+                                  <CardDescription>
+                                    {detail.passRate.summary.passed} úspěšných ·{' '}
+                                    {detail.passRate.summary.failed} neúspěšných (celkem{' '}
+                                    {detail.passRate.summary.total})
+                                  </CardDescription>
+                                </CardHeader>
+                                <CardContent className="space-y-3">
+                                  <Progress value={detail.passRate.summary.passPercent ?? 0} />
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {detail.passRate.summary.grades.map((g) => (
+                                      <Badge
+                                        key={g.label}
+                                        variant={g.isFail ? 'destructive' : 'outline'}
+                                        className="font-mono"
+                                      >
+                                        {g.label}: {g.count}
+                                      </Badge>
                                     ))}
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {detail.passRate.rows.map((r, i) => (
-                                    <TableRow key={i}>
-                                      <TableCell className="font-medium">{r.term}</TableCell>
-                                      {detail.passRate!.headers.map((h) => (
-                                        <TableCell key={h} className="text-center font-mono">
-                                          {r.values[h] || '0'}
-                                        </TableCell>
+                                  </div>
+                                </CardContent>
+                              </Card>
+                            )}
+
+                            <Card size="sm">
+                              <CardContent>
+                                <Table>
+                                  <TableHeader>
+                                    <TableRow>
+                                      <TableHead>Termín</TableHead>
+                                      {detail.passRate.headers.map((h) => (
+                                        <TableHead key={h} className="text-center font-mono">
+                                          {h}
+                                        </TableHead>
                                       ))}
                                     </TableRow>
-                                  ))}
-                                </TableBody>
-                              </Table>
-                            </CardContent>
-                          </Card>
+                                  </TableHeader>
+                                  <TableBody>
+                                    {detail.passRate.rows.map((r, i) => (
+                                      <TableRow key={i}>
+                                        <TableCell className="font-medium">{r.term}</TableCell>
+                                        {detail.passRate!.headers.map((h) => (
+                                          <TableCell key={h} className="text-center font-mono">
+                                            {r.values[h] || '0'}
+                                          </TableCell>
+                                        ))}
+                                      </TableRow>
+                                    ))}
+                                  </TableBody>
+                                </Table>
+                              </CardContent>
+                            </Card>
+
+                            {detail.passRate.isUrl && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                render={
+                                  <a href={detail.passRate.isUrl} target="_blank" rel="noreferrer" />
+                                }
+                              >
+                                Otevřít tabulku úspěšnosti v IS <ExternalLink />
+                              </Button>
+                            )}
+                          </>
                         )}
                       </TabsContent>
                     </>

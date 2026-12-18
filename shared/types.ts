@@ -239,6 +239,9 @@ export interface ETestResult {
 export interface SyllabusInfo {
   code: string;
   name: string;
+  faculty?: string;
+  department?: string;
+  semester?: string;
   credits: string;
   completion: string;
   garant: string;
@@ -255,6 +258,14 @@ export interface PassRateRow {
   values: Record<string, string>;
 }
 
+export interface PassRateSummary {
+  total: number;
+  passed: number;
+  failed: number;
+  passPercent: number | null;
+  grades: { label: string; count: number; isFail: boolean }[];
+}
+
 export interface SubjectDetailPayload {
   subjectId: string;
   syllabus: SyllabusInfo | null;
@@ -262,6 +273,9 @@ export interface SubjectDetailPayload {
   tests: ETestResult[];
   folderId: string | null;
   passRate: {
+    periodLabel?: string;
+    isUrl?: string;
+    summary?: PassRateSummary;
     headers: string[];
     rows: PassRateRow[];
   } | null;

@@ -627,6 +627,22 @@ export function getDemoSubjectDetail(subjectId: string): SubjectDetailPayload {
       },
     ],
     passRate: {
+      periodLabel: 'ZS 2025/2026 - PEF',
+      isUrl: 'https://is.mendelu.cz/auth/student/hodnoceni.pl?lang=cz',
+      summary: {
+        total: 155,
+        passed: 129,
+        failed: 26,
+        passPercent: 83,
+        grades: [
+          { label: 'A', count: 20, isFail: false },
+          { label: 'B', count: 29, isFail: false },
+          { label: 'C', count: 40, isFail: false },
+          { label: 'D', count: 22, isFail: false },
+          { label: 'E', count: 18, isFail: false },
+          { label: 'F', count: 26, isFail: true },
+        ],
+      },
       headers: ['A', 'B', 'C', 'D', 'E', 'F'],
       rows: [
         { term: '1. pokus', values: { A: '18', B: '24', C: '31', D: '15', E: '12', F: '22' } },

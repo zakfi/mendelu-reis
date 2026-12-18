@@ -182,16 +182,22 @@ describe('HTML parsers for IS MENDELU', () => {
 
     const eindex = parseEindex(`
       <div id="stranka">
-        Zapsaných kreditů: 30, Získaných kreditů: 12, Studijní průměr: 1,50
-        <table>
-          <tr class="zahlavi"><th>Kód</th><th>Předmět</th><th>Povinnost</th><th>Ukončení</th><th>Výsledek</th><th>Získané kredity</th></tr>
+        <table id="tmtab_1">
+          <tr class="zahlavi"><th>Kód</th><th>Předmět</th><th>Povinnost</th><th>Uk.</th><th>Výsledek</th><th>Kredity</th></tr>
           <tr><td>EBC-WEB</td><td><a href="?predmet=103">Webové aplikace</a></td><td>povinný</td><td>zk</td><td>výborně (A)</td><td>6</td></tr>
+        </table>
+        <table id="tmtab_2">
+          <tr><td>Počet zapsaných kreditů za dané studijní období</td><td>34</td></tr>
+          <tr><td>Počet získaných kreditů za dané studijní období</td><td>9</td></tr>
+          <tr><td>Průměr z odstudovaných předmětů za dané studijní období</td><td>1,00</td></tr>
         </table>
       </div>
     `);
     expect(eindex.rows).toHaveLength(1);
     expect(eindex.rows[0].grade).toBe('A');
-    expect(eindex.periodAverage).toBe(1.5);
+    expect(eindex.periodEnrolled).toBe(34);
+    expect(eindex.periodObtained).toBe(9);
+    expect(eindex.periodAverage).toBe(1);
 
     const cont = parseContinuousAssessment(`
       <div id="stranka"><main>
@@ -218,31 +224,43 @@ describe('HTML parsers for IS MENDELU', () => {
 
     const syl = parseSyllabus(`
       <table><tbody>
-        <tr><td><b>Kód předmětu:</b></td><td>EBC-ALG</td></tr>
-        <tr><td><b>Název předmětu česky:</b></td><td>Algoritmy</td></tr>
-        <tr><td><b>Způsob ukončení a počet kreditů:</b></td><td><b>zkouška (6 kreditů)</b></td></tr>
-        <tr><td><b>Garant předmětu:</b></td><td>doc. Dvořák</td></tr>
+        <tr><td><b>Kód předmětu:</b></td><td>AGRTSP</td></tr>
+        <tr><td><b>Název předmětu česky:</b></td><td>Agroturistika speciální</td></tr>
+        <tr><td><b>Způsob ukončení a počet kreditů:</b></td><td><b>zkouška (4 kredity)</b></td></tr>
+        <tr><td><b>Garant předmětu:</b></td><td>Ing. Mikule</td></tr>
+        <tr><td><b>Fakulta:</b></td><td>Agronomická fakulta</td></tr>
         <tr><td colspan="2"><b><span>Cíl předmětu a studijní výstupy:</span></b></td></tr>
-        <tr><td colspan="2">Naučit se algoritmy.<br/>Umět je zapsat.</td></tr>
+        <tr><td colspan="2">-Rozvinout znalosti.<br/>-Získat praxi.</td></tr>
         <tr><td colspan="2"><b><span>Obsah předmětu:</span></b></td></tr>
-        <tr><td colspan="2">1. Úvod do algoritmizace</td></tr>
+        <tr><td colspan="2"><table><tbody>
+          <tr><td><b>1.</b></td><td><b>Člověk a krajina</b> (dotace 6/4)</td></tr>
+          <tr><td></td><td><table><tbody>
+            <tr><td>a.</td><td>Zvyky -- tradice</td></tr>
+            <tr><td>b.</td><td>Folklór</td></tr>
+          </tbody></table></td></tr>
+        </tbody></table></td></tr>
       </tbody></table>
-    `, '101');
-    expect(syl.garant).toBe('doc. Dvořák');
-    expect(syl.credits).toContain('6 kreditů');
-    expect(syl.objectives).toContain('Naučit se algoritmy.');
-    expect(syl.annotation).toContain('Úvod do algoritmizace');
+    `, '164752');
+    expect(syl.garant).toBe('Ing. Mikule');
+    expect(syl.faculty).toBe('Agronomická fakulta');
+    expect(syl.credits).toContain('4 kredity');
+    expect(syl.objectives).toBe('• Rozvinout znalosti.\n• Získat praxi.');
+    expect(syl.annotation).toContain('1. Člověk a krajina (dotace 6/4)');
+    expect(syl.annotation).toContain('  a. Zvyky – tradice');
+    expect(syl.annotation).toContain('  b. Folklór');
 
     expect(
-      parseFacultyIdFromHodnoceni('<a href="hodnoceni.pl?fakulta=2">Provozně ekonomická fakulta</a>', 'PEF')
-    ).toBe('2');
+      parseFacultyIdFromHodnoceni('<a href="hodnoceni.pl?fakulta=14">Agronomická fakulta</a>', 'Agronomická fakulta')
+    ).toBe('14');
     const pass = parsePassRate(`
       <table>
-        <tr class="zahlavi"><th>Termín</th><th>zap</th><th>nezap</th></tr>
-        <tr><td>1. pokus</td><td>45</td><td>5</td></tr>
+        <tr class="zahlavi"><th>Termín</th><th>A</th><th>B</th><th>F</th><th>zk-nedost</th></tr>
+        <tr><td>termín 1</td><td>43</td><td>7</td><td>1</td><td>2</td></tr>
       </table>
-    `);
-    expect(pass?.rows[0]).toEqual({ term: '1. pokus', values: { zap: '45', nezap: '5' } });
+    `, { periodLabel: 'ZS 2025/2026 - AF' });
+    expect(pass?.summary.passPercent).toBe(94);
+    expect(pass?.summary.passed).toBe(50);
+    expect(pass?.summary.failed).toBe(3);
 
     const folder = parseFolderPage(`
       <div id="stranka"><main>

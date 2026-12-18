@@ -12,17 +12,60 @@ export function norm(s: string | null | undefined): string {
   return (s ?? '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * Converts rich IS HTML (including nested tables, <br>, paragraphs, lists) into clean,
+ * readable multi-line text without glued words/rows or leaked <script> blocks.
+ */
 export function multilineText($: CheerioDoc, el: CheerioEl): string {
   const clone = el.clone();
+  clone.find('script, style').remove();
   clone.find('br').replaceWith('\n');
-  return clone
-    .text()
-    .replace(/\u00a0/g, ' ')
+
+  // Separate sibling table cells with a space so "1." + "Člověk" becomes "1. Člověk"
+  clone.find('td, th').each((_, cell) => {
+    const $cell = $(cell);
+    if ($cell.next('td, th').length) {
+      $cell.append(' ');
+    }
+  });
+
+  // Insert newlines after block elements and table rows
+  clone.find('tr, p, div, li, h1, h2, h3, h4, h5, h6').each((_, node) => {
+    $(node).prepend('\n').append('\n');
+  });
+
+  const raw = clone.text().replace(/\u00a0/g, ' ');
+  const lines = raw
     .split('\n')
-    .map((line) => line.replace(/\s+/g, ' ').trim())
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+    .map((line) =>
+      line
+        .replace(/[ \t]+/g, ' ')
+        .replace(/\s+--\s+/g, ' – ')
+        .trim()
+    )
+    .filter((line) => Boolean(line) && !/^--\s*obsah této položky nebyl definován\s*--$/i.test(line));
+
+  // Format numbered/lettered syllabus items and leading dashes nicely
+  const formatted: string[] = [];
+  for (const line of lines) {
+    // Fix glued "1.Text" or "a.Text" or "-Text"
+    let clean = line
+      .replace(/^(\d+\.)(?=\S)/, '$1 ')
+      .replace(/^([a-z]\.)(?=\S)/, '$1 ')
+      .replace(/^-(?=[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽa-záčďéěíňóřšťúůýž])/, '• ');
+
+    // Add subtle visual break before top-level numbered sections (except first line)
+    if (formatted.length > 0 && /^\d+\.\s/.test(clean)) {
+      formatted.push('');
+    }
+    // Indent sub-items a., b., c.
+    if (/^[a-z]\.\s/.test(clean)) {
+      clean = `  ${clean}`;
+    }
+    formatted.push(clean);
+  }
+
+  return formatted.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 export function parseNumber(s: string | null | undefined): number | null {

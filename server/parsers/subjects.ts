@@ -4,6 +4,7 @@ import type {
   ETestResult,
   ObligationType,
   PassRateRow,
+  PassRateSummary,
   PeriodOption,
   StudyOverviewStats,
   SubjectRow,
@@ -143,20 +144,50 @@ export function parseEindex(html: string): {
     }
   }
 
-  // Extract summary stats from text (zapsaných kreditů / získaných kreditů / vážený průměr)
-  const pageText = norm($('#stranka').text() || $.root().text());
-  const enrolledM = pageText.match(/zapsan(?:ých|o)\s+kredit[ůu]?:?\s*(\d+(?:[.,]\d+)?)/i);
-  const obtainedM = pageText.match(/získan(?:ých|o)\s+kredit[ůu]?:?\s*(\d+(?:[.,]\d+)?)/i);
-  const avgM = pageText.match(/(?:studijní|vážený)\s+průměr:?\s*(\d+(?:[.,]\d+)?)/i);
+  // Extract summary stats from IS's #tmtab_2 key/value table first, then fallback to page text
+  let periodEnrolled: number | null = null;
+  let periodObtained: number | null = null;
+  let periodAverage: number | null = null;
+
+  $('table tr').each((_, tr) => {
+    const cells = $(tr).children('td, th');
+    if (cells.length < 2) return;
+    const label = norm(cells.eq(0).text()).toLowerCase();
+    const val = parseNumber(cells.eq(1).text());
+    if (val === null) return;
+    if (label.includes('zapsaných kreditů') && periodEnrolled === null) {
+      periodEnrolled = val;
+    } else if (label.includes('získaných kreditů') && periodObtained === null) {
+      periodObtained = val;
+    } else if (
+      label.includes('průměr z odstudovaných předmětů za dané studijní období') &&
+      !label.includes('včetně neúspěšně') &&
+      periodAverage === null
+    ) {
+      periodAverage = val;
+    }
+  });
+
+  if (periodEnrolled === null || periodObtained === null || periodAverage === null) {
+    const cleanStranka = ($('#stranka').length ? $('#stranka') : $('body')).clone();
+    cleanStranka.find('script, style').remove();
+    const pageText = norm(cleanStranka.text());
+    const enrolledM = pageText.match(/zapsan(?:ých|o)\s+kredit[ůu]?(?:\s+za\s+dané\s+studijní\s+období)?:?\s*(\d+(?:[.,]\d+)?)/i);
+    const obtainedM = pageText.match(/získan(?:ých|o)\s+kredit[ůu]?(?:\s+za\s+dané\s+studijní\s+období)?:?\s*(\d+(?:[.,]\d+)?)/i);
+    const avgM = pageText.match(/(?:studijní|vážený)\s+průměr:?\s*(\d+(?:[.,]\d+)?)/i);
+    if (periodEnrolled === null && enrolledM) periodEnrolled = parseNumber(enrolledM[1]);
+    if (periodObtained === null && obtainedM) periodObtained = parseNumber(obtainedM[1]);
+    if (periodAverage === null && avgM) periodAverage = parseNumber(avgM[1]);
+  }
 
   return {
     period,
     study,
     periods,
     rows,
-    periodEnrolled: enrolledM ? parseNumber(enrolledM[1]) : null,
-    periodObtained: obtainedM ? parseNumber(obtainedM[1]) : null,
-    periodAverage: avgM ? parseNumber(avgM[1]) : null,
+    periodEnrolled,
+    periodObtained,
+    periodAverage,
   };
 }
 
@@ -466,14 +497,17 @@ export function parseSyllabus(html: string, subjectId: string): SyllabusInfo {
   return {
     code: pick(/^kód předmětu|^kód/i),
     name: pick(/^název předmětu česky|^název předmětu|^předmět/i) || titleText,
+    faculty: pick(/^fakulta$/i),
+    department: pick(/^garantující ústav/i),
+    semester: pick(/^semestr$/i),
     credits: pick(/^kredit|^počet kreditů/i) || (creditsMatch ? creditsMatch[1] : completionAndCredits),
     completion: pick(/^ukončení|^způsob zakončení/i) || completionAndCredits,
-    garant: pick(/garant/i),
+    garant: pick(/garant předmětu|^garant/i),
     teachers,
     annotation: pick(/obsah předmětu|anotace|charakteristika/i),
     objectives: pick(/cíl předmětu|cíle|studijní výstupy|výsledky učení/i),
-    requirements: pick(/požadavky|podmínky ukončení|způsob hodnocení|hodnocení/i),
-    literature: pick(/literatura/i),
+    requirements: pick(/požadavky na ukončení|podmínky ukončení|způsob hodnocení|požadavky/i),
+    literature: pick(/studijní literatura|literatura/i),
     isUrl: `${IS_ORIGIN}/auth/katalog/syllabus.pl?predmet=${encodeURIComponent(subjectId)};lang=cz`,
   };
 }
@@ -486,12 +520,14 @@ export function parseFacultyIdFromHodnoceni(html: string, facultyHint: string): 
   const hint = norm(facultyHint).toLowerCase();
   let matched: string | null = null;
   const fallbackMap: Record<string, string> = {
-    af: '1',
     pef: '2',
-    ldf: '3',
-    zf: '4',
-    frrms: '5',
-    icv: '6',
+    af: '14',
+    frrms: '23',
+    ldf: '38',
+    zf: '60',
+    icv: '220',
+    csa: '631',
+    rektorát: '79',
   };
 
   $('a[href*="fakulta="]').each((_, a) => {
@@ -500,7 +536,19 @@ export function parseFacultyIdFromHodnoceni(html: string, facultyHint: string): 
     const fid = paramFromUrl(href, 'fakulta');
     const txt = norm($(a).text()).toLowerCase();
     if (!fid) return;
-    if (hint && (txt.includes(hint) || (hint === 'pef' && txt.includes('provozně ekonom')) || (hint === 'af' && txt.includes('agronom')) || (hint === 'ldf' && txt.includes('lesnick')) || (hint === 'zf' && txt.includes('zahradn')) || (hint === 'frrms' && txt.includes('regionálního')))) {
+    if (
+      hint &&
+      (txt === hint ||
+        txt.includes(hint) ||
+        hint.includes(txt) ||
+        (hint.startsWith('pef') && txt.includes('provozně ekonom')) ||
+        (hint.startsWith('af') && txt.includes('agronom')) ||
+        (hint.startsWith('ldf') && txt.includes('lesnick')) ||
+        (hint.startsWith('zf') && txt.includes('zahradn')) ||
+        (hint.startsWith('frrms') && txt.includes('regionálního')) ||
+        (hint.startsWith('icv') && txt.includes('celoživotního')) ||
+        (hint.startsWith('csa') && txt.includes('sportovních')))
+    ) {
       matched = fid;
     }
   });
@@ -511,9 +559,59 @@ export function parseFacultyIdFromHodnoceni(html: string, facultyHint: string): 
 }
 
 /**
+ * Parses `/auth/student/hodnoceni.pl?fakulta=<F>;lang=cz` period list
+ */
+export function parseHodnoceniPeriods(html: string): { id: string; label: string }[] {
+  const $ = loadHtml(html);
+  const out: { id: string; label: string }[] = [];
+  const seen = new Set<string>();
+  $('a[href*="obdobi="]').each((_, a) => {
+    const href = $(a).attr('href') ?? '';
+    const id = paramFromUrl(href, 'obdobi');
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    const $tr = $(a).closest('tr');
+    const firstCell = norm($tr.children('td, th').first().text());
+    const label = firstCell || norm($(a).text());
+    if (label) out.push({ id, label });
+  });
+  return out;
+}
+
+/**
+ * Parses `/auth/student/hodnoceni.pl?fakulta=<F>;obdobi=<O>;pismeno=all;lang=cz`
+ * Maps UPPERCASE subject code -> historical numeric predmet ID
+ */
+export function parseHodnoceniSubjectIndex(html: string): Map<string, string> {
+  const $ = loadHtml(html);
+  const map = new Map<string, string>();
+  $('table tr').each((_, tr) => {
+    const $tr = $(tr);
+    const code = norm($tr.children('td').first().text()).toUpperCase();
+    const link = $tr.find('a[href*="predmet="]').first();
+    const pid = paramFromUrl(link.attr('href'), 'predmet');
+    if (code && pid && !map.has(code)) {
+      map.set(code, pid);
+    }
+  });
+  return map;
+}
+
+const FAIL_COLUMNS = new Set(['f', 'nezap', 'zk-nedost', 'zap-nedost', 'nedost', 'nevyhověl']);
+
+/**
  * Parses `/auth/student/hodnoceni.pl?fakulta=...;obdobi=...;predmet=<ID>;lang=cz`
  */
-export function parsePassRate(html: string): { headers: string[]; rows: PassRateRow[] } | null {
+export function parsePassRate(
+  html: string,
+  meta?: { periodLabel?: string; isUrl?: string }
+): {
+  periodLabel?: string;
+  isUrl?: string;
+  summary: PassRateSummary;
+  headers: string[];
+  rows: PassRateRow[];
+} | null {
   const $ = loadHtml(html);
   const tables = readTables($);
   const tbl = tables.find(
@@ -524,6 +622,8 @@ export function parsePassRate(html: string): { headers: string[]; rows: PassRate
   if (!tbl || tbl.rows.length === 0) return null;
 
   const termCol = tbl.col('Termín') >= 0 ? tbl.col('Termín') : 0;
+  const headers = tbl.headers.filter((h, i) => i !== termCol && Boolean(h));
+
   const rows: PassRateRow[] = tbl.rows.map((row) => {
     const values: Record<string, string> = {};
     let term = '';
@@ -535,5 +635,35 @@ export function parsePassRate(html: string): { headers: string[]; rows: PassRate
     return { term: term || 'Celkem', values };
   });
 
-  return { headers: tbl.headers.filter((h, i) => i !== termCol && Boolean(h)), rows };
+  // Aggregate total pass/fail counts across attempts
+  const totals = new Map<string, number>();
+  for (const h of headers) totals.set(h, 0);
+  for (const r of rows) {
+    for (const h of headers) {
+      const n = parseNumber(r.values[h]);
+      if (n !== null && n > 0) {
+        totals.set(h, (totals.get(h) ?? 0) + n);
+      }
+    }
+  }
+
+  let passed = 0;
+  let failed = 0;
+  const grades: { label: string; count: number; isFail: boolean }[] = [];
+  for (const [label, count] of totals.entries()) {
+    const isFail = FAIL_COLUMNS.has(label.toLowerCase());
+    if (isFail) failed += count;
+    else passed += count;
+    grades.push({ label, count, isFail });
+  }
+  const total = passed + failed;
+  const passPercent = total > 0 ? Math.round((passed / total) * 100) : null;
+
+  return {
+    periodLabel: meta?.periodLabel,
+    isUrl: meta?.isUrl,
+    summary: { total, passed, failed, passPercent, grades },
+    headers,
+    rows,
+  };
 }
