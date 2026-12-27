@@ -4,6 +4,8 @@ import { LoginScreen } from '@/components/LoginScreen';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppProvider, useApp } from '@/context/AppContext';
+import { AdminPage } from '@/pages/AdminPage';
+import { DashboardPage } from '@/pages/DashboardPage';
 import { ExamsPage } from '@/pages/ExamsPage';
 import { FilesPage } from '@/pages/FilesPage';
 import { PeoplePage } from '@/pages/PeoplePage';
@@ -27,12 +29,14 @@ function AppShell() {
         <LoginScreen />
       ) : (
         <Layout>
+          {tab === 'dashboard' && <DashboardPage />}
           {tab === 'schedule' && <SchedulePage />}
           {tab === 'exams' && <ExamsPage />}
           {tab === 'subjects' && <SubjectsPage />}
           {tab === 'files' && <FilesPage />}
           {tab === 'submissions' && <SubmissionsPage />}
           {tab === 'people' && <PeoplePage />}
+          {tab === 'admin' && <AdminPage />}
         </Layout>
       )}
       <Toaster theme={theme} position="bottom-right" />

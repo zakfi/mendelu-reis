@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: mendelu-reis
+    name: prehledny-is
     runtime: node
     plan: free
     region: frankfurt

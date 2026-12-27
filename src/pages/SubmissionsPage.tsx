@@ -3,18 +3,28 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  Download,
   ExternalLink,
+  FileText,
   Inbox,
   Lock,
+  MessageSquareText,
   RefreshCw,
   Upload,
 } from 'lucide-react';
-import type { SubmissionItem, SubmissionsPayload } from '@shared/types';
+import type { SubmissionDetailPayload, SubmissionItem, SubmissionsPayload } from '@shared/types';
 import { api } from '@/api/client';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useApp } from '@/context/AppContext';
@@ -44,6 +54,21 @@ export function SubmissionsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<SubTab>('open');
+  const [detailModal, setDetailModal] = useState<{
+    item: SubmissionItem;
+    loading: boolean;
+    detail: SubmissionDetailPayload | null;
+  } | null>(null);
+
+  async function openSubmissionDetail(item: SubmissionItem) {
+    setDetailModal({ item, loading: true, detail: null });
+    try {
+      const detail = await api.getSubmissionDetail(item.id);
+      setDetailModal({ item, loading: false, detail });
+    } catch {
+      setDetailModal({ item, loading: false, detail: null });
+    }
+  }
 
   async function load(refresh = false) {
     if (refresh || data) setRefreshing(true);
@@ -201,7 +226,16 @@ export function SubmissionsPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openSubmissionDetail(item)}
+                    >
+                      <MessageSquareText />
+                      Soubory a body
+                    </Button>
+
                     {item.uploadUrl ? (
                       <Button
                         size="sm"
@@ -230,6 +264,106 @@ export function SubmissionsPage() {
           })}
         </div>
       )}
+
+      {/* Submission Uploaded Files & Teacher Feedback Dialog */}
+      <Dialog open={Boolean(detailModal)} onOpenChange={(open) => !open && setDetailModal(null)}>
+        <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
+          {detailModal && (
+            <>
+              <DialogHeader>
+                <Badge variant="secondary" className="w-fit">
+                  {detailModal.item.subject}
+                </Badge>
+                <DialogTitle>{detailModal.item.title}</DialogTitle>
+                <DialogDescription>
+                  Odevzdané soubory a hodnocení vyučujícího v IS MENDELU
+                </DialogDescription>
+              </DialogHeader>
+
+              {detailModal.loading ? (
+                <div className="space-y-3 py-3">
+                  <Skeleton className="h-20 w-full rounded-2xl" />
+                  <Skeleton className="h-20 w-full rounded-2xl" />
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {/* Teacher feedback / points */}
+                  {detailModal.detail && detailModal.detail.feedback.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-medium text-muted-foreground">
+                        Hodnocení a komentář vyučujícího
+                      </div>
+                      {detailModal.detail.feedback.map((fb, idx) => (
+                        <div key={idx} className="rounded-2xl border bg-muted/40 p-3.5 space-y-1.5 text-sm">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium">{fb.by || fb.state || 'Hodnocení'}</span>
+                            {fb.points && <Badge className="font-mono">{fb.points} b.</Badge>}
+                          </div>
+                          {fb.comment && (
+                            <p className="text-xs leading-relaxed whitespace-pre-line">{fb.comment}</p>
+                          )}
+                          {fb.when && (
+                            <div className="text-[11px] font-mono text-muted-foreground">{fb.when}</div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Uploaded files */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-muted-foreground">Odevzdané soubory</div>
+                    {!detailModal.detail || detailModal.detail.files.length === 0 ? (
+                      <p className="text-sm text-muted-foreground rounded-2xl border p-4 text-center">
+                        V této odevzdávárně nejsou zatím evidovány žádné nahrané soubory.
+                      </p>
+                    ) : (
+                      <div className="rounded-2xl border divide-y">
+                        {detailModal.detail.files.map((f, idx) => (
+                          <div
+                            key={idx}
+                            className="p-3 flex items-center justify-between gap-3 text-sm"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <FileText className="size-4 text-primary shrink-0" />
+                              <div className="min-w-0">
+                                <div className="font-medium truncate">{f.fileName}</div>
+                                <div className="text-xs text-muted-foreground font-mono">
+                                  {[f.size, f.uploadedAt].filter(Boolean).join(' · ')}
+                                </div>
+                              </div>
+                            </div>
+                            {f.downloadPath && (
+                              <Button
+                                variant="outline"
+                                size="xs"
+                                render={<a href={api.fileDownloadUrl(f.downloadPath)} />}
+                              >
+                                <Download />
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {detailModal.detail?.isUrl && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full"
+                      render={<a href={detailModal.detail.isUrl} target="_blank" rel="noreferrer" />}
+                    >
+                      Otevřít odevzdávárnu v IS <ExternalLink />
+                    </Button>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

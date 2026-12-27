@@ -1,11 +1,45 @@
 import { Router } from 'express';
-import type { FolderPayload } from '../../shared/types.js';
-import { getDemoFolder } from '../demoData.js';
+import type { FolderPayload, NewDocumentsPayload } from '../../shared/types.js';
+import { getDemoFolder, getDemoNewDocuments } from '../demoData.js';
 import { fetchIsBinary, fetchIsHtml, SessionExpiredError } from '../isClient.js';
-import { parseFolderPage } from '../parsers/files.js';
+import { parseFolderPage, parseNewDocuments } from '../parsers/files.js';
 import { getCached, getSession, setCached } from '../sessions.js';
 
 export const filesRouter = Router();
+
+filesRouter.get('/new', async (req, res) => {
+  const session = getSession(req);
+  if (!session || (!session.demo && !session.uisAuth)) {
+    res.status(401).json({ message: 'Nepřihlášen' });
+    return;
+  }
+  if (session.demo) {
+    res.json(getDemoNewDocuments());
+    return;
+  }
+
+  const cacheKey = 'files:new';
+  if (req.query.refresh !== '1') {
+    const cached = getCached<NewDocumentsPayload>(session, cacheKey);
+    if (cached) {
+      res.json(cached);
+      return;
+    }
+  }
+
+  try {
+    const html = await fetchIsHtml('/auth/dok_server/nove_dok.pl', session.uisAuth);
+    const parsed = parseNewDocuments(html);
+    setCached(session, cacheKey, parsed, 1000 * 60 * 5);
+    res.json(parsed);
+  } catch (err) {
+    if (err instanceof SessionExpiredError) {
+      res.status(401).json({ message: err.message });
+      return;
+    }
+    res.status(502).json({ message: (err as Error).message });
+  }
+});
 
 filesRouter.get('/folder/:id', async (req, res) => {
   const session = getSession(req);
@@ -90,7 +124,13 @@ filesRouter.get('/download', async (req, res) => {
 
   const targetPath = typeof req.query.path === 'string' ? req.query.path : '';
   const inline = req.query.inline === '1';
-  if (!targetPath.startsWith('/auth/dok_server/')) {
+  const allowedPrefixes = [
+    '/auth/dok_server/',
+    '/auth/uloziste/',
+    '/auth/student/tisk_dokumentu.pl',
+    '/auth/student/odevzdavarny_odevzdani.pl',
+  ];
+  if (!allowedPrefixes.some((prefix) => targetPath.startsWith(prefix))) {
     res.status(400).json({ message: 'Nepovolená cesta souboru.' });
     return;
   }

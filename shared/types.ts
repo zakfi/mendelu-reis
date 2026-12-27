@@ -107,6 +107,7 @@ export interface ExamTerm {
   unregTo: string;
   clash: boolean;
   waitingList: boolean;
+  waitingListUrl?: string | null;
   completed: boolean;
   hasInfo: boolean;
   hasReason: boolean;
@@ -155,6 +156,13 @@ export interface ExamDetail {
   requirements: string;
 }
 
+export interface ExamClassmate {
+  id: string | null;
+  name: string;
+  study: string;
+  registeredAt: string;
+}
+
 export interface ExamRegistrationResult {
   status: 'done' | 'failed' | 'stale' | 'expired' | 'unverified';
   message: string;
@@ -166,6 +174,16 @@ export interface ExamRegistrationResult {
 
 export type CompletionType = 'zk' | 'zap' | 'zak' | 'kz' | 'other';
 export type ObligationType = 'povinny' | 'povinne-volitelny' | 'volitelny' | 'unknown';
+
+export interface SubjectPassRateBadge {
+  passPercent: number;
+  total: number;
+  passed: number;
+  failed: number;
+  periodLabel: string;
+}
+
+export type SubjectPassRatesMap = Record<string, SubjectPassRateBadge | null>;
 
 export interface SubjectRow {
   id: string;
@@ -187,6 +205,7 @@ export interface SubjectRow {
   hasAutoGrade: boolean;
   autoGradeAkce: string | null;
   attendanceSummary: string;
+  passRate?: SubjectPassRateBadge | null;
 }
 
 export interface StudyOverviewStats {
@@ -281,6 +300,77 @@ export interface SubjectDetailPayload {
   } | null;
 }
 
+// ---------- Studium Hub: Study Plan, Thesis, Registration ----------
+
+export type PlanItemStatus = 'fulfilled' | 'enrolled' | 'unfulfilled' | 'unregistered';
+
+export interface StudyPlanSubject {
+  code: string;
+  name: string;
+  subjectId: string | null;
+  completion: string;
+  credits: number | null;
+  enrolled: string;
+  status: PlanItemStatus;
+  statusRaw: string;
+}
+
+export interface StudyPlanBlock {
+  id: string;
+  title: string;
+  category: 'mandatory' | 'elective_group' | 'optional' | 'semester' | 'other';
+  fulfilled: boolean;
+  statusText: string;
+  creditsAcquired: number | null;
+  creditsRequired: number | null;
+  items: StudyPlanSubject[];
+}
+
+export interface StudyPlanPayload {
+  fetchedAt: string;
+  creditsAcquired: number | null;
+  creditsRequired: number | null;
+  creditsMissing: number | null;
+  warnings: string[];
+  blocks: StudyPlanBlock[];
+  isUrl: string;
+}
+
+export interface ThesisPayload {
+  fetchedAt: string;
+  hasThesis: boolean;
+  type: string;
+  title: string;
+  registrationState: string;
+  topicState: string;
+  supervisor: string;
+  supervisorId: string | null;
+  department: string;
+  mode: string;
+  abstract: string;
+  isUrl: string;
+  topicsListUrl: string;
+}
+
+export interface RegistrationPreviewRow {
+  code: string;
+  name: string;
+  subjectId: string | null;
+  faculty: string;
+  obligation: string;
+  completion: string;
+  credits: string;
+  state: string;
+  capacity: string;
+}
+
+export interface RegistrationPreviewPayload {
+  fetchedAt: string;
+  windows: { label: string; range: string }[];
+  items: RegistrationPreviewRow[];
+  isUrl: string;
+}
+
 // ---------- Files (Soubory / dok_server) ----------
 
 export interface FolderFile {
@@ -306,6 +396,26 @@ export interface FolderPayload {
   total: number | null;
   files: FolderFile[];
   subfolders: FolderSubfolder[];
+}
+
+export interface NewDocumentItem {
+  id: string;
+  folderId: string | null;
+  folderName: string;
+  name: string;
+  comment: string;
+  author: string;
+  addedAt: string;
+  unread: boolean;
+  downloadPath: string | null;
+  viewPath: string | null;
+  mimeType: string;
+}
+
+export interface NewDocumentsPayload {
+  fetchedAt: string;
+  unreadCount: number;
+  items: NewDocumentItem[];
 }
 
 // ---------- Submissions (Odevzdávárny) ----------
@@ -338,6 +448,32 @@ export interface SubmissionsPayload {
   closed: SubmissionItem[];
 }
 
+export interface SubmissionUploadedFile {
+  name: string;
+  fileName: string;
+  description: string;
+  size: string;
+  uploadedAt: string;
+  author: string;
+  downloadPath: string | null;
+}
+
+export interface SubmissionFeedbackRow {
+  state: string;
+  when: string;
+  by: string;
+  points: string;
+  comment: string;
+}
+
+export interface SubmissionDetailPayload {
+  id: string;
+  meta: Record<string, string>;
+  files: SubmissionUploadedFile[];
+  feedback: SubmissionFeedbackRow[];
+  isUrl: string;
+}
+
 // ---------- People (Lidé) ----------
 
 export interface PersonSummary {
@@ -361,5 +497,92 @@ export interface PersonProfile {
   consultationHours: string;
   photoUrl: string;
   teamsUrl: string | null;
+  isUrl: string;
+}
+
+// ---------- Dashboard (Přehled) & Administration (Administrativa / Potvrzení o studiu) ----------
+
+export interface PortalAlert {
+  id: string;
+  title: string;
+  description: string;
+  href: string | null;
+  kind: 'warning' | 'info';
+}
+
+export interface DashboardExtrasPayload {
+  fetchedAt: string;
+  alerts: PortalAlert[];
+  unreadDocsCount: number;
+  recentDocs: NewDocumentItem[];
+  unreadMailCount: number;
+}
+
+export type CertificateKind = 'confirm_cz' | 'confirm_en' | 'transcript_cz' | 'classic_pdf';
+
+export interface StoredCertificate {
+  id: string;
+  title: string;
+  createdAt: string;
+  validUntil: string;
+  sealed: boolean;
+  downloadPath: string;
+  mimeType: string;
+}
+
+export interface CertificatesPayload {
+  fetchedAt: string;
+  items: StoredCertificate[];
+  printIsUrl: string;
+  storageIsUrl: string;
+}
+
+export interface GenerateCertificateResponse {
+  ok: boolean;
+  message: string;
+  directDownloadPath?: string | null;
+  certificates: CertificatesPayload;
+}
+
+export interface FeeRecord {
+  status: string;
+  account: string;
+  variableSymbol: string;
+  specificSymbol: string;
+  dueDate: string;
+  type: string;
+  amount: string;
+  paid: string;
+}
+
+export interface StipendRecord {
+  title: string;
+  amount: string;
+  paidAt: string;
+  period: string;
+}
+
+export interface FinancePayload {
+  fetchedAt: string;
+  financingCodes: { code: string; from: string; to: string }[];
+  fees: FeeRecord[];
+  stipends: StipendRecord[];
+  isUrl: string;
+}
+
+export interface AcademicMilestone {
+  label: string;
+  dateRange: string;
+  startIso: string | null;
+  endIso: string | null;
+  isCurrent: boolean;
+  isPast: boolean;
+  isNext: boolean;
+}
+
+export interface AcademicTimelinePayload {
+  fetchedAt: string;
+  periodLabel: string;
+  milestones: AcademicMilestone[];
   isUrl: string;
 }

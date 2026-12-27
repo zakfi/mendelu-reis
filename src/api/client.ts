@@ -1,15 +1,28 @@
 import type {
+  AcademicTimelinePayload,
+  CertificateKind,
+  CertificatesPayload,
+  DashboardExtrasPayload,
+  ExamClassmate,
   ExamDetail,
   ExamRegistrationResult,
   ExamsPayload,
+  FinancePayload,
   FolderPayload,
+  GenerateCertificateResponse,
   LoginResponse,
+  NewDocumentsPayload,
   PersonProfile,
   PersonSummary,
+  RegistrationPreviewPayload,
   SchedulePayload,
+  StudyPlanPayload,
   SubjectDetailPayload,
+  SubjectPassRatesMap,
   SubjectsPayload,
+  SubmissionDetailPayload,
   SubmissionsPayload,
+  ThesisPayload,
   UserSessionInfo,
 } from '@shared/types';
 
@@ -103,6 +116,8 @@ export const api = {
   },
   getExamDetail: (id: string) =>
     request<ExamDetail>(`/api/exams/${encodeURIComponent(id)}/detail`),
+  getExamClassmates: (id: string) =>
+    request<{ classmates: ExamClassmate[] }>(`/api/exams/${encodeURIComponent(id)}/classmates`),
   getExamReason: (id: string) =>
     request<{ reasons: string[] }>(`/api/exams/${encodeURIComponent(id)}/reason`),
   registerExam: (id: string, url: string) =>
@@ -116,7 +131,7 @@ export const api = {
       body: JSON.stringify({ url }),
     }),
 
-  // Subjects
+  // Subjects & Studium Hub
   getSubjects: (opts?: { obdobi?: string; refresh?: boolean }) => {
     const qs = new URLSearchParams();
     if (opts?.obdobi) qs.set('obdobi', opts.obdobi);
@@ -124,20 +139,41 @@ export const api = {
     const q = qs.toString();
     return request<SubjectsPayload>(`/api/subjects${q ? `?${q}` : ''}`);
   },
+  getSubjectPassRates: (codes: string[]) =>
+    request<SubjectPassRatesMap>(
+      `/api/subjects/pass-rates?codes=${encodeURIComponent(codes.join(','))}`
+    ),
   getSubjectDetail: (id: string, refresh = false) =>
     request<SubjectDetailPayload>(
       `/api/subjects/${encodeURIComponent(id)}/detail${refresh ? '?refresh=1' : ''}`
     ),
+  getStudyPlan: (refresh = false) =>
+    request<StudyPlanPayload>(`/api/subjects/plan${refresh ? '?refresh=1' : ''}`),
+  getThesis: (refresh = false) =>
+    request<ThesisPayload>(`/api/subjects/thesis${refresh ? '?refresh=1' : ''}`),
+  getRegistrationPreview: (refresh = false) =>
+    request<RegistrationPreviewPayload>(`/api/subjects/registration${refresh ? '?refresh=1' : ''}`),
 
   // Files
   getFolder: (id: string, refresh = false) =>
     request<FolderPayload>(`/api/files/folder/${encodeURIComponent(id)}${refresh ? '?refresh=1' : ''}`),
-  fileDownloadUrl: (path: string, inline = false) =>
-    `/api/files/download?path=${encodeURIComponent(path)}${inline ? '&inline=1' : ''}`,
+  getNewDocuments: (refresh = false) =>
+    request<NewDocumentsPayload>(`/api/files/new${refresh ? '?refresh=1' : ''}`),
+  fileDownloadUrl: (path: string, inline = false) => {
+    if (path.startsWith('/api/')) {
+      const sep = path.includes('?') ? '&' : '?';
+      return inline ? `${path}${sep}inline=1` : path;
+    }
+    return `/api/files/download?path=${encodeURIComponent(path)}${inline ? '&inline=1' : ''}`;
+  },
 
   // Submissions
   getSubmissions: (refresh = false) =>
     request<SubmissionsPayload>(`/api/submissions${refresh ? '?refresh=1' : ''}`),
+  getSubmissionDetail: (id: string, refresh = false) =>
+    request<SubmissionDetailPayload>(
+      `/api/submissions/${encodeURIComponent(id)}/detail${refresh ? '?refresh=1' : ''}`
+    ),
 
   // People
   searchPeople: (q: string) =>
@@ -146,4 +182,19 @@ export const api = {
     ),
   getPerson: (id: string) =>
     request<PersonProfile>(`/api/people/${encodeURIComponent(id)}`),
+
+  // Dashboard & Administration (Potvrzení o studiu, Stipendia, Harmonogram)
+  getDashboardExtras: (refresh = false) =>
+    request<DashboardExtrasPayload>(`/api/admin/dashboard${refresh ? '?refresh=1' : ''}`),
+  getCertificates: (refresh = false) =>
+    request<CertificatesPayload>(`/api/admin/certificates${refresh ? '?refresh=1' : ''}`),
+  generateCertificate: (kind: CertificateKind) =>
+    request<GenerateCertificateResponse>('/api/admin/certificates/generate', {
+      method: 'POST',
+      body: JSON.stringify({ kind }),
+    }),
+  getFinance: (refresh = false) =>
+    request<FinancePayload>(`/api/admin/finance${refresh ? '?refresh=1' : ''}`),
+  getTimeline: (refresh = false) =>
+    request<AcademicTimelinePayload>(`/api/admin/timeline${refresh ? '?refresh=1' : ''}`),
 };

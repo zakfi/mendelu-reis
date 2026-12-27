@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Request, Response } from 'express';
-import type { UserSessionInfo } from '../shared/types.js';
+import type { StoredCertificate, UserSessionInfo } from '../shared/types.js';
 import { fetchIsHtml, SessionExpiredError } from './isClient.js';
 import { parseMojeStudium } from './parsers/auth.js';
 
@@ -47,6 +47,7 @@ export interface ProxySession {
   registrationInFlight: boolean;
   demoState?: {
     registeredIds: Set<string>;
+    certificates?: StoredCertificate[];
   };
   lastAccessedAt: number;
   lastKeepAliveAt: number;

@@ -1,4 +1,11 @@
-import type { SubmissionBucket, SubmissionItem } from '../../shared/types.js';
+import type {
+  SubmissionBucket,
+  SubmissionDetailPayload,
+  SubmissionFeedbackRow,
+  SubmissionItem,
+  SubmissionUploadedFile,
+} from '../../shared/types.js';
+import { IS_ORIGIN } from '../isClient.js';
 import {
   cellAt,
   loadHtml,
@@ -7,6 +14,7 @@ import {
   paramFromUrl,
   parseCzechDateTime,
   readTables,
+  resolveIsPath,
   resolveIsUrl,
 } from './html.js';
 
@@ -90,7 +98,22 @@ export function parseSubmissions(html: string): {
             .filter(Boolean)
             .join(' · ')
         : '';
-      const instructions = instrCell ? multilineText($, instrCell) : '';
+      let instructions = instrCell ? multilineText($, instrCell) : '';
+      if ((!instructions || /^pokyny$/i.test(instructions)) && instrCell) {
+        const onclick =
+          instrCell.find('[onclick]').first().attr('onclick') ??
+          instrCell.attr('onclick') ??
+          '';
+        const popupMatch = onclick.match(/open_fixed\s*\([^,]+,\s*(['"])([\s\S]*?)\1/);
+        if (popupMatch) {
+          const decoded = popupMatch[2]
+            .replace(/\\'/g, "'")
+            .replace(/\\"/g, '"')
+            .replace(/\\n/g, '\n');
+          const $p = loadHtml(`<div>${decoded}</div>`);
+          instructions = multilineText($p, $p('div').first());
+        }
+      }
 
       const item: SubmissionItem = {
         id,
@@ -118,4 +141,92 @@ export function parseSubmissions(html: string): {
   }
 
   return { open, submitted, closed };
+}
+
+/**
+ * Parses uploaded files (`odevzdavarny_odevzdani.pl`) + teacher feedback (`odevzdavarny.pl?...;podrobnosti={S}`)
+ */
+export function parseSubmissionDetail(
+  id: string,
+  filesHtml: string,
+  feedbackHtml: string,
+  isUrl: string
+): SubmissionDetailPayload {
+  const meta: Record<string, string> = {};
+  const files: SubmissionUploadedFile[] = [];
+  const feedback: SubmissionFeedbackRow[] = [];
+
+  if (filesHtml) {
+    const $ = loadHtml(filesHtml);
+    $('table tr').each((_, tr) => {
+      const cells = $(tr).children('td, th');
+      if (cells.length === 2 && !$(tr).closest('thead').length) {
+        const k = norm(cells.eq(0).text()).replace(/:$/, '');
+        const v = norm(cells.eq(1).text());
+        if (k && v && k.length < 40 && !meta[k]) meta[k] = v;
+      }
+    });
+
+    for (const tbl of readTables($)) {
+      const colFile = tbl.colMatching(/^Soubor|Název/i);
+      if (colFile < 0 || (tbl.colMatching(/Velikost|Vloženo/i) < 0)) continue;
+      const colName = tbl.col('Název');
+      const colFileName = tbl.col('Soubor') >= 0 ? tbl.col('Soubor') : colName;
+      const colDesc = tbl.colMatching(/Popis|Komentář/i);
+      const colSize = tbl.colMatching(/Velikost/i);
+      const colDate = tbl.colMatching(/Vloženo|Datum/i);
+      const colAuthor = tbl.colMatching(/Vložil|Autor/i);
+
+      for (const row of tbl.rows) {
+        const fileName = norm(cellAt(row, colFileName)?.text());
+        const name = norm(cellAt(row, colName)?.text()) || fileName;
+        if (!name && !fileName) continue;
+        const dlHref = row.find('a[href*="stahnuti="]').first().attr('href');
+        files.push({
+          name,
+          fileName: fileName || name,
+          description: norm(cellAt(row, colDesc)?.text()),
+          size: norm(cellAt(row, colSize)?.text()),
+          uploadedAt: norm(cellAt(row, colDate)?.text()),
+          author: norm(cellAt(row, colAuthor)?.text()),
+          downloadPath: resolveIsPath(dlHref, '/auth/student/odevzdavarny_odevzdani.pl'),
+        });
+      }
+    }
+  }
+
+  if (feedbackHtml) {
+    const $f = loadHtml(feedbackHtml);
+    for (const tbl of readTables($f)) {
+      if (tbl.colMatching(/Body|Text|Stav|Udělil/i) < 0) continue;
+      const colState = tbl.col('Stav');
+      const colWhen = tbl.colMatching(/Kdy|Uděleno|Datum/i);
+      const colBy = tbl.colMatching(/Kým|Udělil/i);
+      const colPts = tbl.col('Body');
+      const colText = tbl.colMatching(/^Text|Komentář|Hodnocení/i);
+
+      for (const row of tbl.rows) {
+        const pts = norm(cellAt(row, colPts)?.text());
+        const txtCell = cellAt(row, colText);
+        const comment = txtCell ? multilineText($f, txtCell) : '';
+        const state = norm(cellAt(row, colState)?.text());
+        if (!pts && !comment && !state) continue;
+        feedback.push({
+          state,
+          when: norm(cellAt(row, colWhen)?.text()),
+          by: norm(cellAt(row, colBy)?.text()),
+          points: pts,
+          comment,
+        });
+      }
+    }
+  }
+
+  return {
+    id,
+    meta,
+    files,
+    feedback,
+    isUrl: isUrl || `${IS_ORIGIN}/auth/student/odevzdavarny.pl?lang=cz`,
+  };
 }

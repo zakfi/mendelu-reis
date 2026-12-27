@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import type { ExamRegistrationResult, ExamsPayload } from '../../shared/types.js';
-import { getDemoExamDetail, getDemoExams } from '../demoData.js';
+import type { ExamClassmate, ExamRegistrationResult, ExamsPayload } from '../../shared/types.js';
+import { getDemoExamClassmates, getDemoExamDetail, getDemoExams } from '../demoData.js';
 import {
   executeExamMutationUrl,
   fetchIsHtml,
@@ -11,6 +11,7 @@ import {
   checkStaleBeforeMutation,
   extractIsMessageBox,
   parseExamBlockReasons,
+  parseExamClassmates,
   parseExamDetail,
   parseExamHistoryTab2,
   parseExamListTab1,
@@ -186,6 +187,43 @@ examsRouter.get('/:id/detail', async (req, res) => {
     const detail = parseExamDetail(html, termId);
     setCached(session, cacheKey, detail, 1000 * 60 * 15);
     res.json(detail);
+  } catch (err) {
+    if (err instanceof SessionExpiredError) {
+      res.status(401).json({ message: err.message });
+      return;
+    }
+    res.status(502).json({ message: (err as Error).message });
+  }
+});
+
+examsRouter.get('/:id/classmates', async (req, res) => {
+  const session = getSession(req);
+  if (!session || (!session.demo && !session.uisAuth)) {
+    res.status(401).json({ message: 'Nepřihlášen' });
+    return;
+  }
+  const termId = req.params.id;
+  if (session.demo) {
+    res.json({ classmates: getDemoExamClassmates() });
+    return;
+  }
+
+  const cacheKey = `exam-classmates:${termId}`;
+  const cached = getCached<ExamClassmate[]>(session, cacheKey);
+  if (cached) {
+    res.json({ classmates: cached });
+    return;
+  }
+
+  try {
+    await ensureSessionUser(session);
+    const parts = [`termin=${encodeURIComponent(termId)}`, 'spoluzaci=1'];
+    if (session.activeStudiumId) parts.push(`studium=${encodeURIComponent(session.activeStudiumId)}`);
+    if (session.activeObdobiId) parts.push(`obdobi=${encodeURIComponent(session.activeObdobiId)}`);
+    const html = await fetchIsHtml(`/auth/student/terminy_info.pl?${parts.join(';')}`, session.uisAuth);
+    const classmates = parseExamClassmates(html);
+    setCached(session, cacheKey, classmates, 1000 * 60 * 5);
+    res.json({ classmates });
   } catch (err) {
     if (err instanceof SessionExpiredError) {
       res.status(401).json({ message: err.message });

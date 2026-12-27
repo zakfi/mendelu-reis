@@ -147,8 +147,14 @@ export function readTables($: CheerioDoc): ParsedTable[] {
     if (!$headRow.length) return;
 
     const headers: string[] = [];
-    $headRow.children('th, td').each((__, cell) => {
-      headers.push(norm($(cell).text()));
+    const hiddenCols = new Set<number>();
+    $headRow.children('th, td').each((idx, cell) => {
+      const $c = $(cell);
+      const style = ($c.attr('style') ?? '').toLowerCase();
+      if ($c.hasClass('hidden') || $c.hasClass('skryty') || /display\s*:\s*none/.test(style)) {
+        hiddenCols.add(idx);
+      }
+      headers.push(norm($c.text()));
     });
     if (!headers.length) return;
 
@@ -159,7 +165,7 @@ export function readTables($: CheerioDoc): ParsedTable[] {
 
     $tbodyRows.each((__, tr) => {
       const $tr = $(tr);
-      if ($tr.hasClass('zahlavi') || $tr.is($headRow)) return;
+      if ($tr.hasClass('zahlavi') || $tr.hasClass('jstm-toolbox') || $tr.is($headRow)) return;
       const cellCount = $tr.children('td, th').length;
       if (cellCount === 0) return;
       const text = norm($tr.text());
@@ -167,13 +173,19 @@ export function readTables($: CheerioDoc): ParsedTable[] {
       rows.push($tr);
     });
 
+    const findCol = (pred: (h: string) => boolean): number => {
+      const visIdx = headers.findIndex((h, idx) => !hiddenCols.has(idx) && pred(h));
+      if (visIdx >= 0) return visIdx;
+      return headers.findIndex((h) => pred(h));
+    };
+
     out.push({
       $,
       el: $table,
       headers,
       rows,
-      col: (name: string) => headers.findIndex((h) => h.toLowerCase() === name.toLowerCase()),
-      colMatching: (pattern: RegExp) => headers.findIndex((h) => pattern.test(h)),
+      col: (name: string) => findCol((h) => h.toLowerCase() === name.toLowerCase()),
+      colMatching: (pattern: RegExp) => findCol((h) => pattern.test(h)),
     });
   });
   return out;

@@ -1,4 +1,5 @@
 import type {
+  ExamClassmate,
   ExamDetail,
   ExamHistoryItem,
   ExamSection,
@@ -149,7 +150,9 @@ export function parseExamListTab1(
       const rowSysIds = iconSysIds(row);
       const stavSysIds = colStav >= 0 ? iconSysIds(cellAt(row, colStav)!) : rowSysIds;
       const clash = stavSysIds.includes('termin-nevhodny');
-      const waitingList = rowSysIds.includes('cekarna');
+      const waitingAnchor = row.find('a[href*="aktivace=1"]').first();
+      const waitingListUrl = resolveIsUrl(waitingAnchor.attr('href'), BASE);
+      const waitingList = rowSysIds.includes('cekarna') || Boolean(waitingListUrl);
       const completed = rowSysIds.includes('termin-absolvovany');
 
       const hasInfo = row.find('a[href*="terminy_info.pl"]').length > 0;
@@ -192,6 +195,7 @@ export function parseExamListTab1(
         unregTo,
         clash,
         waitingList,
+        waitingListUrl,
         completed,
         hasInfo,
         hasReason,
@@ -381,6 +385,51 @@ export function parseExamBlockReasons(html: string): string[] {
     }
   });
   return reasons.slice(0, 6);
+}
+
+/**
+ * Parses `/auth/student/terminy_info.pl?termin={X};studium={T};obdobi={O};spoluzaci=1;lang=cz`
+ */
+export function parseExamClassmates(html: string): ExamClassmate[] {
+  const $ = loadHtml(html);
+  const out: ExamClassmate[] = [];
+  const seen = new Set<string>();
+
+  for (const tbl of readTables($)) {
+    const colName = tbl.colMatching(/Jméno|Student|Osoba|Příjmení/i);
+    if (colName < 0) continue;
+    const colStudy = tbl.colMatching(/Studium|Fakulta|Program|Obor/i);
+    const colDate = tbl.colMatching(/Přihlášen|Datum|Čas|Kdy/i);
+
+    for (const row of tbl.rows) {
+      const nameCell = cellAt(row, colName);
+      const name = norm(nameCell?.text());
+      if (!name) continue;
+      const id = paramFromUrl(row.find('a[href*="clovek.pl"]').first().attr('href'), 'id');
+      const key = id || name;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        id,
+        name,
+        study: norm(cellAt(row, colStudy)?.text()),
+        registeredAt: norm(cellAt(row, colDate)?.text()),
+      });
+    }
+  }
+
+  // Fallback if table has no standard headers
+  if (out.length === 0) {
+    $('#stranka a[href*="clovek.pl"]').each((_, a) => {
+      const id = paramFromUrl($(a).attr('href'), 'id');
+      const name = norm($(a).text());
+      if (!id || !name || seen.has(id)) return;
+      seen.add(id);
+      out.push({ id, name, study: '', registeredAt: '' });
+    });
+  }
+
+  return out;
 }
 
 /** Extracts IS message box (`div.uis_msg.ko` preferred) from mutation response */

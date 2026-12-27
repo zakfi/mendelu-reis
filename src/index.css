@@ -24,8 +24,9 @@
     @apply bg-background text-foreground;
   }
 
-  code, pre, .font-mono {
+  code, pre, .font-mono, .tabular-nums {
     font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
   }
   * {
     @apply border-border outline-ring/50;

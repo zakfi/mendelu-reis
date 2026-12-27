@@ -14,8 +14,9 @@ import {
   Search,
   ShieldAlert,
   User,
+  Users,
 } from 'lucide-react';
-import type { ExamDetail, ExamsPayload, ExamTerm } from '@shared/types';
+import type { ExamClassmate, ExamDetail, ExamsPayload, ExamTerm } from '@shared/types';
 import { api } from '@/api/client';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -35,7 +36,7 @@ import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useApp } from '@/context/AppContext';
 import { cacheScope, readSwr, writeSwr } from '@/lib/swrCache';
 
@@ -58,6 +59,9 @@ export function ExamsPage() {
     loading: boolean;
     detail: ExamDetail | null;
     reasons: string[] | null;
+    classmates: ExamClassmate[] | null;
+    loadingClassmates: boolean;
+    modalTab: 'info' | 'classmates';
   } | null>(null);
 
   const [confirmAction, setConfirmAction] = useState<{
@@ -99,20 +103,50 @@ export function ExamsPage() {
   }, [activeTab, extrasLoaded, loading]);
 
   async function openDetail(term: ExamTerm) {
-    setDetailModal({ term, loading: true, detail: null, reasons: null });
+    setDetailModal({
+      term,
+      loading: true,
+      detail: null,
+      reasons: null,
+      classmates: null,
+      loadingClassmates: false,
+      modalTab: 'info',
+    });
     try {
       const [detail, reasonRes] = await Promise.all([
         term.hasInfo ? api.getExamDetail(term.id).catch(() => null) : Promise.resolve(null),
         term.hasReason ? api.getExamReason(term.id).catch(() => null) : Promise.resolve(null),
       ]);
-      setDetailModal({
-        term,
-        loading: false,
-        detail,
-        reasons: reasonRes?.reasons ?? null,
-      });
+      setDetailModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              loading: false,
+              detail,
+              reasons: reasonRes?.reasons ?? null,
+            }
+          : null
+      );
     } catch {
-      setDetailModal({ term, loading: false, detail: null, reasons: null });
+      setDetailModal((prev) => (prev ? { ...prev, loading: false } : null));
+    }
+  }
+
+  async function loadClassmatesForModal(termId: string) {
+    setDetailModal((prev) =>
+      prev ? { ...prev, modalTab: 'classmates', loadingClassmates: prev.classmates === null } : null
+    );
+    try {
+      const res = await api.getExamClassmates(termId);
+      setDetailModal((prev) =>
+        prev && prev.term.id === termId
+          ? { ...prev, classmates: res.classmates, loadingClassmates: false }
+          : prev
+      );
+    } catch {
+      setDetailModal((prev) =>
+        prev && prev.term.id === termId ? { ...prev, classmates: [], loadingClassmates: false } : prev
+      );
     }
   }
 
@@ -464,6 +498,16 @@ export function ExamsPage() {
                       </Button>
                     )}
 
+                    {t.waitingListUrl && t.section !== 'registered' && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        render={<a href={t.waitingListUrl} target="_blank" rel="noreferrer" />}
+                      >
+                        Čekárna v IS <ExternalLink />
+                      </Button>
+                    )}
+
                     {t.section === 'available' && t.oneClick?.action === 'register' && (
                       <Button
                         size="sm"
@@ -530,66 +574,125 @@ export function ExamsPage() {
                   <Skeleton className="h-16 w-full rounded-2xl" />
                 </div>
               ) : (
-                <div className="space-y-4">
-                  {detailModal.reasons && detailModal.reasons.length > 0 && (
-                    <Alert variant="destructive">
-                      <ShieldAlert className="size-4" />
-                      <AlertTitle>Proč se nelze přihlásit (dle IS)</AlertTitle>
-                      <AlertDescription className="space-y-1">
-                        {detailModal.reasons.map((r, i) => (
-                          <p key={i}>{r}</p>
-                        ))}
-                      </AlertDescription>
-                    </Alert>
-                  )}
+                <Tabs
+                  value={detailModal.modalTab}
+                  onValueChange={(v) => {
+                    if (v === 'classmates' && detailModal.classmates === null) {
+                      loadClassmatesForModal(detailModal.term.id);
+                    } else {
+                      setDetailModal((prev) =>
+                        prev ? { ...prev, modalTab: v as 'info' | 'classmates' } : null
+                      );
+                    }
+                  }}
+                  className="space-y-4"
+                >
+                  <TabsList>
+                    <TabsTrigger value="info">
+                      <Info className="size-3.5" />
+                      Podrobnosti
+                    </TabsTrigger>
+                    <TabsTrigger value="classmates">
+                      <Users className="size-3.5" />
+                      Kdo jde se mnou
+                    </TabsTrigger>
+                  </TabsList>
 
-                  <div className="rounded-2xl border divide-y text-sm">
-                    <div className="p-3 flex justify-between gap-4">
-                      <span className="text-muted-foreground">Datum a čas</span>
-                      <span className="font-mono font-medium">
-                        {detailModal.detail?.date || detailModal.term.dateRaw}
-                      </span>
-                    </div>
-                    {detailModal.detail?.duration && (
+                  <TabsContent value="info" className="space-y-4">
+                    {detailModal.reasons && detailModal.reasons.length > 0 && (
+                      <Alert variant="destructive">
+                        <ShieldAlert className="size-4" />
+                        <AlertTitle>Proč se nelze přihlásit (dle IS)</AlertTitle>
+                        <AlertDescription className="space-y-1">
+                          {detailModal.reasons.map((r, i) => (
+                            <p key={i}>{r}</p>
+                          ))}
+                        </AlertDescription>
+                      </Alert>
+                    )}
+
+                    <div className="rounded-2xl border divide-y text-sm">
                       <div className="p-3 flex justify-between gap-4">
-                        <span className="text-muted-foreground">Délka</span>
-                        <span>{detailModal.detail.duration}</span>
+                        <span className="text-muted-foreground">Datum a čas</span>
+                        <span className="font-mono font-medium tabular-nums">
+                          {detailModal.detail?.date || detailModal.term.dateRaw}
+                        </span>
+                      </div>
+                      {detailModal.detail?.duration && (
+                        <div className="p-3 flex justify-between gap-4">
+                          <span className="text-muted-foreground">Délka</span>
+                          <span>{detailModal.detail.duration}</span>
+                        </div>
+                      )}
+                      <div className="p-3 flex justify-between gap-4">
+                        <span className="text-muted-foreground">Místnost</span>
+                        <span>{detailModal.detail?.room || detailModal.term.room || '—'}</span>
+                      </div>
+                      <div className="p-3 flex justify-between gap-4">
+                        <span className="text-muted-foreground">Vyučující</span>
+                        <span>{detailModal.detail?.teacher || detailModal.term.teacher || '—'}</span>
+                      </div>
+                      <div className="p-3 flex justify-between gap-4">
+                        <span className="text-muted-foreground">Kapacita</span>
+                        <span className="font-mono tabular-nums">
+                          {detailModal.detail?.capacity || detailModal.term.capacityRaw || '—'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {detailModal.detail?.note && (
+                      <div className="space-y-1">
+                        <div className="text-xs font-medium text-muted-foreground">Poznámka k termínu</div>
+                        <p className="text-sm whitespace-pre-line rounded-2xl bg-muted/60 p-3.5">
+                          {detailModal.detail.note}
+                        </p>
                       </div>
                     )}
-                    <div className="p-3 flex justify-between gap-4">
-                      <span className="text-muted-foreground">Místnost</span>
-                      <span>{detailModal.detail?.room || detailModal.term.room || '—'}</span>
-                    </div>
-                    <div className="p-3 flex justify-between gap-4">
-                      <span className="text-muted-foreground">Vyučující</span>
-                      <span>{detailModal.detail?.teacher || detailModal.term.teacher || '—'}</span>
-                    </div>
-                    <div className="p-3 flex justify-between gap-4">
-                      <span className="text-muted-foreground">Kapacita</span>
-                      <span className="font-mono">
-                        {detailModal.detail?.capacity || detailModal.term.capacityRaw || '—'}
-                      </span>
-                    </div>
-                  </div>
 
-                  {detailModal.detail?.note && (
-                    <div className="space-y-1">
-                      <div className="text-xs font-medium text-muted-foreground">Poznámka k termínu</div>
-                      <p className="text-sm whitespace-pre-line rounded-2xl bg-muted/60 p-3.5">
-                        {detailModal.detail.note}
-                      </p>
-                    </div>
-                  )}
+                    {detailModal.detail?.requirements && (
+                      <div className="space-y-1">
+                        <div className="text-xs font-medium text-muted-foreground">Podmínky</div>
+                        <p className="text-sm whitespace-pre-line rounded-2xl bg-muted/60 p-3.5">
+                          {detailModal.detail.requirements}
+                        </p>
+                      </div>
+                    )}
+                  </TabsContent>
 
-                  {detailModal.detail?.requirements && (
-                    <div className="space-y-1">
-                      <div className="text-xs font-medium text-muted-foreground">Podmínky</div>
-                      <p className="text-sm whitespace-pre-line rounded-2xl bg-muted/60 p-3.5">
-                        {detailModal.detail.requirements}
+                  <TabsContent value="classmates" className="space-y-2">
+                    {detailModal.loadingClassmates ? (
+                      <div className="space-y-2 py-2">
+                        <Skeleton className="h-12 w-full rounded-2xl" />
+                        <Skeleton className="h-12 w-full rounded-2xl" />
+                      </div>
+                    ) : !detailModal.classmates || detailModal.classmates.length === 0 ? (
+                      <p className="py-8 text-center text-sm text-muted-foreground">
+                        Seznam přihlášených spolužáků není u tohoto termínu veřejný nebo je termín prázdný.
                       </p>
-                    </div>
-                  )}
-                </div>
+                    ) : (
+                      <div className="rounded-2xl border divide-y text-sm max-h-64 overflow-y-auto">
+                        {detailModal.classmates.map((c, idx) => (
+                          <div
+                            key={idx}
+                            className="px-3.5 py-2.5 flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-medium truncate">{c.name}</div>
+                              {c.study && (
+                                <div className="text-xs text-muted-foreground truncate">{c.study}</div>
+                              )}
+                            </div>
+                            {c.registeredAt && (
+                              <span className="font-mono text-xs text-muted-foreground tabular-nums shrink-0">
+                                {c.registeredAt}
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </TabsContent>
+                </Tabs>
               )}
 
               <DialogFooter>

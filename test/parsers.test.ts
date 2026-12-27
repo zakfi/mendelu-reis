@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { assertReadOnlyIsUrl, ensureLangCz, isLoginHtml, UnsafeIsUrlError } from '../server/isClient.js';
+import { parseAcademicTimeline, parseStoredCertificates } from '../server/parsers/admin.js';
 import { parseMojeStudium } from '../server/parsers/auth.js';
 import {
   parseExamBlockReasons,
+  parseExamClassmates,
   parseExamDetail,
   parseExamHistoryTab2,
   parseExamListTab1,
   parseSubjectsWithoutTermsTab3,
 } from '../server/parsers/exams.js';
-import { parseFolderPage } from '../server/parsers/files.js';
+import { parseFolderPage, parseNewDocuments } from '../server/parsers/files.js';
 import { parsePeopleSearch, parsePersonProfile } from '../server/parsers/people.js';
+import { parseStudyPlan, parseThesis } from '../server/parsers/plan.js';
 import { generateScheduleIcs, parseScheduleList, parseTeachingWeeks } from '../server/parsers/schedule.js';
 import {
   parseContinuousAssessment,
@@ -19,7 +22,7 @@ import {
   parsePassRate,
   parseSyllabus,
 } from '../server/parsers/subjects.js';
-import { parseSubmissions } from '../server/parsers/submissions.js';
+import { parseSubmissionDetail, parseSubmissions } from '../server/parsers/submissions.js';
 
 describe('isClient safety & helpers', () => {
   it('enforces lang=cz on IS paths', () => {
@@ -415,5 +418,110 @@ describe('HTML parsers for IS MENDELU', () => {
       </main></div>
     `, '155502');
     expect(liveFolder.title).toBe('EBC-ST Statistika');
+  });
+
+  it('parses study plan, thesis, stored certificates, new documents, classmates, submission feedback & hidden Poř. columns', () => {
+    // Hidden Poř. column + numeric obdobi option label fallback (never bare "829")
+    const eindex = parseEindex(`
+      <div id="titulek">Portál studenta, období – ZS 2026/2027 - PEF
+        <select name="obdobi"><option value="829" selected="selected">829</option></select>
+      </div>
+      <table class="uis-hl-table">
+        <thead><tr><th style="display:none">Poř.</th><th>Poř.</th><th>Kód</th><th>Předmět</th><th>Výsledek</th><th>Kredity</th></tr></thead>
+        <tbody><tr><td style="display:none">1</td><td>1.</td><td>AGRTSP</td><td><a href="?predmet=777">Agroturistika</a></td><td>výborně (A)</td><td>4</td></tr></tbody>
+      </table>
+    `);
+    expect(eindex.periods[0].label).toBe('ZS 2026/2027 - PEF');
+    expect(eindex.rows[0].code).toBe('AGRTSP');
+
+    const plan = parseStudyPlan(`
+      <div id="stranka"><main>
+        <div>130 získaných ze 180 povinných (CHYBÍ 50 kr.)</div>
+        <b>5. semestr ZS 2026/2027</b>
+        <table>
+          <thead><tr><th>Kód</th><th>Název předmětu</th><th>Ukončení</th><th>Kredity</th><th>Zapsáno</th><th>Stav</th></tr></thead>
+          <tbody>
+            <tr><td>EBC-ST</td><td><a href="syllabus.pl?predmet=12">Statistika</a></td><td>zk</td><td>6</td><td>ZS 26/27</td><td>ZAPSÁNO</td></tr>
+            <tr><td>AGRTSP</td><td>Agroturistika</td><td>zk</td><td>4</td><td>ZS 26/27</td><td>SPLNĚNO (11.12.2026)</td></tr>
+          </tbody>
+        </table>
+      </main></div>
+    `, '143766', '829');
+    expect(plan.creditsAcquired).toBe(130);
+    expect(plan.creditsRequired).toBe(180);
+    expect(plan.creditsMissing).toBe(50);
+    expect(plan.blocks).toHaveLength(1);
+    expect(plan.blocks[0].items[0].status).toBe('enrolled');
+    expect(plan.blocks[0].items[1].status).toBe('fulfilled');
+
+    const thesis = parseThesis(`
+      <table>
+        <tr><td>Typ práce:</td><td>Bakalářská práce</td></tr>
+        <tr><td>Název tématu:</td><td>Analýza finančních trhů</td></tr>
+        <tr><td>Vedoucí práce:</td><td><a href="/auth/lide/clovek.pl?id=47871">doc. Jiří Čeněk</a></td></tr>
+      </table>
+    `, '143766', '829');
+    expect(thesis.hasThesis).toBe(true);
+    expect(thesis.supervisorId).toBe('47871');
+
+    const certs = parseStoredCertificates(`
+      <table>
+        <tr class="zahlavi"><th>Dokument</th><th>Vytvořeno</th><th>Stáhnout</th></tr>
+        <tr>
+          <td>Potvrzení o studiu (elektronicky zpečetěné)</td>
+          <td>18.12.2026 10:00</td>
+          <td><a href="/auth/uloziste/index.pl?stahnout=1;id=991">Stáhnout PDF</a></td>
+        </tr>
+      </table>
+    `, '143766', '829');
+    expect(certs.items).toHaveLength(1);
+    expect(certs.items[0].sealed).toBe(true);
+    expect(certs.items[0].downloadPath).toContain('/auth/uloziste/index.pl?stahnout=1;id=991');
+
+    const newDocs = parseNewDocuments(`
+      <table id="tmtab_1">
+        <thead><tr><th>Ozn.</th><th>Složka</th><th>Název</th><th>Komentář</th><th>Vložil</th><th>Vloženo</th><th>Příloha</th></tr></thead>
+        <tbody><tr>
+          <td><span data-sysid="stav-neprecteno"></span></td>
+          <td><a href="slozka.pl?id=155502">EBC-ST Statistika</a></td>
+          <td><b>Vzorecky.pdf</b></td>
+          <td>Ke zkoušce</td>
+          <td>V. Blašková</td>
+          <td>17.12.2026</td>
+          <td><a href="slozka.pl?id=155502;download=441;z=1"><span data-mime="pdf"></span></a></td>
+        </tr></tbody>
+      </table>
+    `);
+    expect(newDocs.unreadCount).toBe(1);
+    expect(newDocs.items[0].folderId).toBe('155502');
+    expect(newDocs.items[0].mimeType).toBe('pdf');
+
+    const classmates = parseExamClassmates(`
+      <table>
+        <thead><tr><th>Jméno</th><th>Studium</th><th>Přihlášen</th></tr></thead>
+        <tbody><tr><td><a href="/auth/lide/clovek.pl?id=881">Jan Spolužák</a></td><td>PEF B-F</td><td>15.12.2026 08:01</td></tr></tbody>
+      </table>
+    `);
+    expect(classmates).toHaveLength(1);
+    expect(classmates[0].name).toBe('Jan Spolužák');
+
+    const subDetail = parseSubmissionDetail(
+      '77',
+      `<table><thead><tr><th>Soubor</th><th>Velikost</th><th>Vloženo</th></tr></thead><tbody><tr><td><a href="?odevzdavarna=77;stahnuti=5">seminarka.pdf</a></td><td>1,2 MB</td><td>20.11.2026</td></tr></tbody></table>`,
+      `<table><thead><tr><th>Stav</th><th>Body</th><th>Text</th><th>Udělil</th></tr></thead><tbody><tr><td>Ohodnoceno</td><td>29</td><td>Výborná práce.</td><td>J. Čeněk</td></tr></tbody></table>`,
+      'https://is.mendelu.cz/auth/student/odevzdavarny.pl'
+    );
+    expect(subDetail.files).toHaveLength(1);
+    expect(subDetail.feedback[0].points).toBe('29');
+    expect(subDetail.feedback[0].comment).toBe('Výborná práce.');
+
+    const timeline = parseAcademicTimeline(
+      `<table><tr><td>Zkouškové období:</td><td>2. 1. 2027 - 7. 2. 2027</td></tr></table>`,
+      '829',
+      '2',
+      'ZS 2026/2027'
+    );
+    expect(timeline.milestones).toHaveLength(1);
+    expect(timeline.milestones[0].startIso).toBe('2027-01-02');
   });
 });

@@ -1,6 +1,13 @@
-import type { FolderFile, FolderPayload, FolderSubfolder } from '../../shared/types.js';
+import type {
+  FolderFile,
+  FolderPayload,
+  FolderSubfolder,
+  NewDocumentItem,
+  NewDocumentsPayload,
+} from '../../shared/types.js';
 import {
   cellAt,
+  iconSysIds,
   loadHtml,
   norm,
   paramFromUrl,
@@ -181,5 +188,75 @@ export function parseFolderPage(
     files,
     subfolders,
     pages: Math.min(maxOn + 1, 6), // up to 60 files per folder
+  };
+}
+
+/**
+ * Parses `/auth/dok_server/nove_dok.pl?lang=cz` (New/unread documents across all subscribed folders)
+ */
+export function parseNewDocuments(html: string): NewDocumentsPayload {
+  const $ = loadHtml(html);
+  const tables = readTables($);
+  const tbl = tables.find((t) => t.col('Název') >= 0 && (t.col('Složka') >= 0 || t.col('Vložil') >= 0));
+  const items: NewDocumentItem[] = [];
+  const baseNove = '/auth/dok_server/nove_dok.pl';
+
+  if (tbl) {
+    const colFolder = tbl.col('Složka');
+    const colName = tbl.col('Název');
+    const colComment = tbl.col('Komentář');
+    const colAuthor = tbl.col('Vložil');
+    const colAdded = tbl.colMatching(/Vloženo|Datum|Modifikace/i);
+
+    let idx = 0;
+    for (const row of tbl.rows) {
+      const name = norm(cellAt(row, colName)?.text());
+      if (!name) continue;
+      const folderCell = cellAt(row, colFolder);
+      const folderLink = folderCell?.find('a[href*="slozka.pl"]').first();
+      const folderName = norm(folderCell?.text());
+
+      const dlLink = row.find('a[href*="download="]').first();
+      const viewLink = row.find('a[href*="dokumenty_cteni.pl"]').first();
+      const folderId =
+        paramFromUrl(folderLink?.attr('href'), 'id') ??
+        paramFromUrl(dlLink.attr('href'), 'id') ??
+        paramFromUrl(viewLink.attr('href'), 'id');
+      const docId =
+        paramFromUrl(dlLink.attr('href'), 'download') ??
+        paramFromUrl(viewLink.attr('href'), 'dok') ??
+        `new_${idx++}`;
+
+      const mimeAttr = dlLink.find('[data-mime]').first().attr('data-mime');
+      const titleHint = dlLink.find('[title]').first().attr('title') ?? dlLink.attr('title') ?? name;
+      const mimeMatch = titleHint.match(/\b(pdf|pptx?|docx?|xlsx?|zip|rar|txt|csv|png|jpe?g)\b/i);
+      const mimeType = (mimeAttr || mimeMatch?.[1] || 'file').toLowerCase();
+
+      const sysIds = iconSysIds(row);
+      const unread =
+        sysIds.some((s) => s.includes('neprecteno')) ||
+        row.find('b').filter((_, b) => norm($(b).text()) === name).length > 0;
+
+      items.push({
+        id: docId,
+        folderId,
+        folderName,
+        name,
+        comment: norm(cellAt(row, colComment)?.text()),
+        author: norm(cellAt(row, colAuthor)?.text()),
+        addedAt: norm(cellAt(row, colAdded)?.text()),
+        unread,
+        downloadPath: resolveIsPath(dlLink.attr('href'), baseNove),
+        viewPath: resolveIsPath(viewLink.attr('href'), baseNove),
+        mimeType,
+      });
+    }
+  }
+
+  const unreadCount = items.filter((i) => i.unread).length || items.length;
+  return {
+    fetchedAt: new Date().toISOString(),
+    unreadCount,
+    items,
   };
 }

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { examsRouter } from './routes/exams.js';
 import { filesRouter } from './routes/files.js';
@@ -35,6 +36,7 @@ app.use('/api/subjects', subjectsRouter);
 app.use('/api/files', filesRouter);
 app.use('/api/submissions', submissionsRouter);
 app.use('/api/people', peopleRouter);
+app.use('/api/admin', adminRouter);
 
 // Serve built PWA frontend in production mode
 const distDir = path.resolve(__dirname, '../../dist');

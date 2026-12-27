@@ -31,7 +31,9 @@ const MUTATING_PATTERNS = [
   /email_off=/i,
   /smazat/i,
   /odstranit/i,
-  /registrace\.pl/i,
+  /registrace\.pl\?.*(?:zapsat|odregistrovat|ulozit|zmena|potvrdit)=/i,
+  /potvrzeni_tisk_el=/i,
+  /prehled_tisk_el=/i,
 ];
 
 export function isLoginHtml(html: string): boolean {
@@ -145,6 +147,9 @@ export async function postIsForm(
 ): Promise<string> {
   const url = ensureLangCz(pathOrUrl);
   assertReadOnlyIsUrl(url);
+  if (/\/registrace\.pl\b/i.test(url)) {
+    throw new UnsafeIsUrlError(url);
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 20000);
@@ -255,6 +260,54 @@ export async function fetchIsBinary(
     contentType,
     contentDisposition: res.headers.get('content-disposition'),
     buffer,
+  };
+}
+
+/**
+ * Executes an explicit user-triggered study confirmation / transcript generation on tisk_dokumentu.pl.
+ * May return either a direct PDF stream or an HTML page (after depositing the signed PDF into uloziste).
+ */
+export async function executeCertificateAction(
+  pathOrUrl: string,
+  uisAuth: string
+): Promise<{
+  status: number;
+  contentType: string;
+  contentDisposition: string | null;
+  buffer: Buffer;
+  html: string | null;
+}> {
+  const finalUrl = ensureLangCz(pathOrUrl);
+  if (!finalUrl.startsWith(`${IS_ORIGIN}/auth/student/tisk_dokumentu.pl`)) {
+    throw new UnsafeIsUrlError(finalUrl);
+  }
+  const res = await fetch(finalUrl, {
+    method: 'GET',
+    headers: {
+      Cookie: `UISAuth=${uisAuth}`,
+      'User-Agent': USER_AGENT,
+      'Accept-Language': 'cs-CZ,cs;q=0.9',
+    },
+    redirect: 'follow',
+  });
+  if (res.status === 403 || res.status === 401) {
+    throw new SessionExpiredError();
+  }
+  const contentType = res.headers.get('content-type') ?? 'application/octet-stream';
+  const buffer = Buffer.from(await res.arrayBuffer());
+  let html: string | null = null;
+  if (contentType.includes('text/html')) {
+    html = buffer.toString('utf8');
+    if (isLoginHtml(html)) {
+      throw new SessionExpiredError();
+    }
+  }
+  return {
+    status: res.status,
+    contentType,
+    contentDisposition: res.headers.get('content-disposition'),
+    buffer,
+    html,
   };
 }
 

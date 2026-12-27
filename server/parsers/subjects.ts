@@ -57,19 +57,28 @@ export function parseEindex(html: string): {
 } {
   const $ = loadHtml(html);
   const titulekClone = $('#titulek').clone();
-  titulekClone.find('script, style').remove();
+  titulekClone.find('script, style, select, button').remove();
   const titulek = norm(titulekClone.text());
   const periodMatch = titulek.match(/období\s*[–-]\s*([^\n|<]{2,60})/i);
   const period = periodMatch ? norm(periodMatch[1]) : '';
   const study = norm($('.user-info .ident').text());
 
-  // Available periods from select[name="obdobi"] or links
+  // Available periods from select[name="obdobi"] (never select[name="vyber"]!)
   const periods: PeriodOption[] = [];
-  $('select[name="obdobi"] option, select[name="vyber"] option').each((_, opt) => {
-    const val = $(opt).attr('value');
-    const label = norm($(opt).text());
-    if (val && /^\d+$/.test(val) && label) {
-      periods.push({ id: val, label, active: Boolean($(opt).attr('selected')) });
+  const seenPeriodIds = new Set<string>();
+  $('select[name="obdobi"] option').each((_, opt) => {
+    const val = $(opt).attr('value')?.trim();
+    const rawLabel = norm($(opt).text());
+    if (val && /^\d+$/.test(val) && !seenPeriodIds.has(val)) {
+      seenPeriodIds.add(val);
+      const isActive = Boolean($(opt).attr('selected'));
+      const label =
+        rawLabel && !/^\d+$/.test(rawLabel)
+          ? rawLabel
+          : isActive && period
+            ? period
+            : `Období ${val}`;
+      periods.push({ id: val, label, active: isActive });
     }
   });
 
