@@ -47,7 +47,7 @@ if (process.env.NODE_ENV === 'production' && fs.existsSync(distDir)) {
       next();
       return;
     }
-    res.sendFile(path.join(distDir, 'index.html'));
+    res.sendFile('index.html', { root: distDir });
   });
 }
 

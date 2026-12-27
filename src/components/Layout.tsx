@@ -56,22 +56,15 @@ const DESKTOP_NAV_ITEMS: {
 ];
 
 const MOBILE_PRIMARY_TABS: {
-  id: 'schedule' | 'exams' | 'subjects';
+  id: 'dashboard' | 'schedule' | 'exams' | 'subjects';
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
+  { id: 'dashboard', label: 'Přehled', icon: LayoutDashboard },
   { id: 'schedule', label: 'Rozvrh', icon: CalendarDays },
   { id: 'exams', label: 'Zkoušky', icon: CheckCircle2 },
   { id: 'subjects', label: 'Předměty', icon: BookOpen },
 ];
-
-const SECONDARY_LABELS: Partial<Record<NavTab, string>> = {
-  dashboard: 'Přehled',
-  files: 'Soubory',
-  submissions: 'Úkoly',
-  people: 'Lidé',
-  admin: 'Admin',
-};
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const {
@@ -101,7 +94,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   const secondaryBadgeTotal = openSubmissionsCount + unreadDocsCount;
   const isSecondaryActive =
-    tab === 'dashboard' ||
     tab === 'files' ||
     tab === 'submissions' ||
     tab === 'people' ||
@@ -360,8 +352,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation — ONLY 4 items: Rozvrh, Zkoušky, Předměty, Ostatní */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-background/95 backdrop-blur-md border-t grid grid-cols-4 px-2 pt-1.5 select-none">
+      {/* Mobile Bottom Navigation */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-background/95 backdrop-blur-md border-t grid grid-cols-5 px-2 pt-1.5 select-none">
         {MOBILE_PRIMARY_TABS.map((item) => {
           const Icon = item.icon;
           const active = !moreOpen && tab === item.id;
@@ -390,7 +382,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           );
         })}
 
-        {/* 4th Item: Ostatní (opens bottom menu drawer) */}
+        {/* Ostatní (opens bottom menu drawer) */}
         <button
           onClick={() => setMoreOpen((prev) => !prev)}
           className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl relative transition ${
@@ -406,9 +398,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             )}
           </div>
           <span className="text-[11px] leading-tight truncate max-w-full">
-            {isSecondaryActive && SECONDARY_LABELS[tab]
-              ? `Ostatní · ${SECONDARY_LABELS[tab]}`
-              : 'Ostatní'}
+            Ostatní
           </span>
         </button>
       </nav>
@@ -437,8 +427,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </SheetHeader>
 
           <div className="px-4 space-y-3">
-            {/* Highlighted primary shortcuts: Potvrzení o studiu & Přehled */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {/* Highlighted shortcut: Potvrzení o studiu */}
+            <div>
               <button
                 onClick={() => goFromMore('/admin/potvrzeni')}
                 className="w-full text-left p-3.5 rounded-3xl border border-primary/30 bg-primary/10 hover:bg-primary/15 flex items-center justify-between gap-3 transition"
@@ -455,26 +445,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   </div>
                 </div>
                 <ChevronRight className="size-4 text-primary shrink-0" />
-              </button>
-
-              <button
-                onClick={() => goFromMore('/')}
-                className={`w-full text-left p-3.5 rounded-3xl border flex items-center justify-between gap-3 transition ${
-                  tab === 'dashboard' ? 'bg-muted border-primary/40' : 'bg-card hover:bg-muted/60'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="size-10 rounded-2xl bg-muted flex items-center justify-center shrink-0 text-primary">
-                    <LayoutDashboard className="size-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-semibold text-sm">Přehled (Dashboard)</div>
-                    <div className="text-xs text-muted-foreground truncate">
-                      Dnešní výuka, termíny a kredity
-                    </div>
-                  </div>
-                </div>
-                <ChevronRight className="size-4 text-muted-foreground shrink-0" />
               </button>
             </div>
 

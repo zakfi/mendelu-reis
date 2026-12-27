@@ -124,16 +124,14 @@ export function DashboardPage() {
       ? Math.min(100, Math.round((stats.creditsObtainedTotal / stats.creditsRequired) * 100))
       : null;
 
-  const firstName = (user?.name ?? 'Studente').replace(/^(?:Bc\.|Ing\.|Mgr\.)\s*/i, '').split(' ')[0];
-
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">Přehled studia — {firstName}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Přehled studia</h1>
           <p className="text-sm text-muted-foreground">
-            {user?.activeStudy.periodLabel || user?.studyLabel} · vše důležité na jednom místě
+            {(user?.activeStudy.periodLabel || user?.studyLabel)?.replace(/\s+[-–—]\s+/g, ' ')}
           </p>
         </div>
 
@@ -271,7 +269,7 @@ export function DashboardPage() {
       </div>
 
       {/* Main 2-column content */}
-      <div className="grid lg:grid-cols-2 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         {/* Upcoming Schedule */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
@@ -306,7 +304,7 @@ export function DashboardPage() {
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-mono text-xs font-semibold text-primary tabular-nums">
-                        {ev.date === todayIso ? 'Dnes' : ev.date.slice(5).replace('-', '.')} ·{' '}
+                        {ev.date === todayIso ? 'Dnes' : `${Number(ev.date.slice(8, 10))}. ${Number(ev.date.slice(5, 7))}.`} ·{' '}
                         {ev.startTime}–{ev.endTime}
                       </span>
                       {ev.subjectCode && (

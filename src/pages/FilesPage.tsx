@@ -196,11 +196,11 @@ export function FilesPage() {
       <Tabs value={filesSubTab} onValueChange={(v) => setFilesSubTab(v as FilesSubTab)}>
         <TabsList>
           <TabsTrigger value="folders">
-            <FolderOpen className="size-3.5" />
+            <FolderOpen className="hidden size-3.5 sm:block" />
             Podle předmětů
           </TabsTrigger>
           <TabsTrigger value="new">
-            <Sparkles className="size-3.5" />
+            <Sparkles className="hidden size-3.5 sm:block" />
             Nové dokumenty
             {newDocs && newDocs.unreadCount > 0 && (
               <Badge variant="secondary" className="font-mono ml-1 tabular-nums">
