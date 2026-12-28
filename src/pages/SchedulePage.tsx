@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useApp } from '@/context/AppContext';
+import { useReconnect } from '@/lib/connection';
 import { cacheScope, readSwr, writeSwr } from '@/lib/swrCache';
 
 const DAY_NAMES = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'];
@@ -160,6 +161,7 @@ export function SchedulePage() {
   useEffect(() => {
     load(false);
   }, [scope]);
+  useReconnect(() => load(false));
 
   const weekDates = useMemo(
     () =>
@@ -223,7 +225,7 @@ export function SchedulePage() {
     setSelectedDayIso(toIsoDate(next));
   }
 
-  const rangeLabel = `${weekDates[0].label} – ${weekDates[4].label} ${weekMonday.getFullYear()}`;
+  const rangeLabel = `${weekDates[0].label} – ${weekDates[4].label} ${addDays(weekMonday, 4).getFullYear()}`;
   const hours = Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, i) => START_HOUR + i);
   const now = new Date();
   const nowMinutes = now.getHours() * 60 + now.getMinutes();

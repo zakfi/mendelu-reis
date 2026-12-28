@@ -1,5 +1,7 @@
 import type {
   AcademicTimelinePayload,
+  AlertPrefs,
+  AlertsStatus,
   CertificateKind,
   CertificatesPayload,
   DashboardExtrasPayload,
@@ -25,6 +27,7 @@ import type {
   ThesisPayload,
   UserSessionInfo,
 } from '@shared/types';
+import { trackRequest } from '@/lib/connection';
 
 export class ApiError extends Error {
   constructor(
@@ -36,6 +39,9 @@ export class ApiError extends Error {
   }
 }
 
+/** One exam term, or a whole subject that has no term yet */
+export type WatchTarget = { termId: string } | { code: string; subject: string };
+
 type UnauthorizedListener = () => void;
 let onUnauthorized: UnauthorizedListener | null = null;
 
@@ -44,13 +50,15 @@ export function setUnauthorizedHandler(fn: UnauthorizedListener | null): void {
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const res = await trackRequest(() => fetch(url, {
     credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       ...(init?.headers ?? {}),
     },
     ...init,
+  })).catch(() => {
+    throw new ApiError('Nepodařilo se spojit se serverem. Zkontroluj připojení.', 0);
   });
 
   if (res.status === 401 && !url.startsWith('/api/auth/')) {
@@ -182,6 +190,30 @@ export const api = {
     ),
   getPerson: (id: string) =>
     request<PersonProfile>(`/api/people/${encodeURIComponent(id)}`),
+
+  // Alerts
+  getAlerts: () => request<AlertsStatus>('/api/alerts'),
+  subscribeAlerts: (payload: {
+    subscription: PushSubscriptionJSON;
+    prefs?: AlertPrefs;
+    watches?: WatchTarget[];
+  }) => request<AlertsStatus>('/api/alerts/subscribe', { method: 'POST', body: JSON.stringify(payload) }),
+  unsubscribeAlerts: (endpoint: string) =>
+    request<AlertsStatus>('/api/alerts/unsubscribe', {
+      method: 'POST',
+      body: JSON.stringify({ endpoint }),
+    }),
+  setAlertPrefs: (prefs: Partial<AlertPrefs>) =>
+    request<AlertsStatus>('/api/alerts/prefs', { method: 'POST', body: JSON.stringify(prefs) }),
+  addWatch: (target: WatchTarget) =>
+    request<AlertsStatus>('/api/alerts/watch', { method: 'POST', body: JSON.stringify(target) }),
+  removeWatch: (id: string) =>
+    request<AlertsStatus>(`/api/alerts/watch/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  testAlert: (endpoint: string) =>
+    request<{ ok: boolean }>('/api/alerts/test', {
+      method: 'POST',
+      body: JSON.stringify({ endpoint }),
+    }),
 
   // Dashboard & Administration (Potvrzení o studiu, Stipendia, Harmonogram)
   getDashboardExtras: (refresh = false) =>

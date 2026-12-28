@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { ExamClassmate, ExamDetail, ExamsPayload, ExamTerm } from '@shared/types';
 import { api } from '@/api/client';
+import { WatchButton } from '@/components/WatchButton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -38,6 +39,7 @@ import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useApp } from '@/context/AppContext';
+import { useReconnect } from '@/lib/connection';
 import { cacheScope, readSwr, writeSwr } from '@/lib/swrCache';
 
 type ExamTab = 'registered' | 'available' | 'blocked' | 'history' | 'without';
@@ -70,7 +72,7 @@ export function ExamsPage() {
     submitting: boolean;
   } | null>(null);
 
-  async function load(refresh = false, extras = false) {
+  async function load(refresh = false, extras = false): Promise<ExamsPayload | null> {
     if (refresh || data) setRefreshing(true);
     else setLoading(true);
     setError(null);
@@ -82,8 +84,10 @@ export function ExamsPage() {
       if (extras || res.history.length > 0 || res.withoutTerms.length > 0) {
         setExtrasLoaded(true);
       }
+      return res;
     } catch (err) {
       if (!data) setError((err as Error).message);
+      return null;
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -92,8 +96,32 @@ export function ExamsPage() {
 
   useEffect(() => {
     if (data) setExamAvailableCount(data.available.length);
-    load(false, false);
+    const linkedTermId = new URLSearchParams(window.location.search).get('termin');
+    if (linkedTermId) openLinkedTerm(linkedTermId);
+    else load(false, false);
   }, [scope]);
+  useReconnect(() => load(false));
+
+  /** Opened from a notification: show that term and offer registration straight away. */
+  async function openLinkedTerm(termId: string) {
+    window.history.replaceState({}, '', '/zkousky');
+    const fresh = await load(true);
+    if (!fresh) return;
+    const term = [...fresh.registered, ...fresh.available, ...fresh.blocked].find((t) => t.id === termId);
+    if (!term) {
+      pushToast('info', 'Tenhle termín už v ISu není.');
+      return;
+    }
+    setActiveTab(term.section);
+    setQuery(term.code || term.subject);
+    if (term.oneClick?.action === 'register') {
+      setConfirmAction({ term, action: 'register', submitting: false });
+    } else if (term.section === 'available') {
+      pushToast('info', 'Místo mezitím někdo obsadil.');
+    } else if (term.section === 'blocked') {
+      openDetail(term);
+    }
+  }
 
   // Lazy-fetch History / Without terms tabs on first click
   useEffect(() => {
@@ -391,6 +419,7 @@ export function ExamsPage() {
                     </div>
                     <div className="flex items-center gap-2">
                       {s.completion && <Badge variant="secondary">{s.completion}</Badge>}
+                      <WatchButton target={{ code: s.code, subject: s.subject }} />
                       {s.subjectId && (
                         <Button variant="link" size="xs" onClick={() => openSubject(s.subjectId!)}>
                           Detail předmětu
@@ -538,8 +567,12 @@ export function ExamsPage() {
                       </Button>
                     )}
 
+                    {t.section !== 'registered' && t.oneClick?.action !== 'register' && (
+                      <WatchButton target={{ termId: t.id }} />
+                    )}
+
                     {t.section === 'blocked' && (
-                      <Badge variant="outline" className="h-8 px-3 text-muted-foreground">
+                      <Badge variant="outline" className="hidden sm:inline-flex h-8 px-3 text-muted-foreground">
                         <Lock /> Uzamčeno
                       </Badge>
                     )}

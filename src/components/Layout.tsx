@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Bell,
   BookOpen,
   CalendarDays,
   CheckCircle2,
@@ -18,7 +19,9 @@ import {
   Sun,
   Users,
 } from 'lucide-react';
+import { AlertsPanel } from '@/components/AlertsPanel';
 import { CommandPalette } from '@/components/CommandPalette';
+import { ConnectionBanner } from '@/components/ConnectionBanner';
 import { PersonDrawer } from '@/components/PersonDrawer';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -39,6 +42,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAlerts } from '@/context/AlertsContext';
 import { type NavTab, useApp } from '@/context/AppContext';
 
 const DESKTOP_NAV_ITEMS: {
@@ -83,6 +87,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     unreadDocsCount,
   } = useApp();
 
+  const { setPanelOpen: setAlertsOpen, active: alertsActive } = useAlerts();
   const [moreOpen, setMoreOpen] = useState(false);
 
   function getBadge(id: NavTab): number {
@@ -229,6 +234,17 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <Button
             variant="ghost"
             size="sm"
+            onClick={() => setAlertsOpen(true)}
+            aria-label="Upozornění"
+            className="w-full justify-center lg:justify-start text-muted-foreground"
+          >
+            <Bell className="size-4" />
+            <span className="hidden lg:inline">Upozornění</span>
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
             className="w-full justify-center lg:justify-start text-muted-foreground"
             render={<a href="https://is.mendelu.cz/auth/" target="_blank" rel="noreferrer" />}
           >
@@ -326,6 +342,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
       {/* Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
+        <ConnectionBanner />
         {user && user.studies.length > 1 && (
           <div className="border-b bg-muted/40 px-4 lg:px-8 py-2.5 flex items-center gap-3">
             <span className="text-xs font-medium text-muted-foreground">Aktivní studium</span>
@@ -514,6 +531,22 @@ export function Layout({ children }: { children: React.ReactNode }) {
             {/* Extra admin & utilities */}
             <div className="rounded-3xl border divide-y text-sm overflow-hidden">
               <button
+                onClick={() => {
+                  setMoreOpen(false);
+                  setAlertsOpen(true);
+                }}
+                className="w-full px-4 py-3 flex items-center justify-between hover:bg-muted/50 transition"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Bell className="size-4 text-primary" />
+                  <span>Upozornění</span>
+                </span>
+                <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                  {!alertsActive && 'Vypnuto'}
+                  <ChevronRight className="size-4" />
+                </span>
+              </button>
+              <button
                 onClick={() => goFromMore('/admin/finance')}
                 className="w-full px-4 py-3 flex items-center justify-between hover:bg-muted/50 transition"
               >
@@ -555,6 +588,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </Sheet>
 
       {/* Global Slide-over Person Profile & Cmd+K Command Palette */}
+      <AlertsPanel />
       <PersonDrawer />
       <CommandPalette />
     </div>

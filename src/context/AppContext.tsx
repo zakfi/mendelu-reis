@@ -336,6 +336,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [user]);
 
   const logout = useCallback(async () => {
+    // Someone else may use this device next, so it must stop receiving this student's alerts
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      const sub = await reg?.pushManager?.getSubscription();
+      if (sub) {
+        await api.unsubscribeAlerts(sub.endpoint).catch(() => {});
+        await sub.unsubscribe();
+      }
+    } catch {
+      // Push is optional, logging out is not
+    }
     await api.logout().catch(() => {});
     clearAllSwrCache();
     setUser(null);

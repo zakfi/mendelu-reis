@@ -3,6 +3,7 @@ import { Layout } from '@/components/Layout';
 import { LoginScreen } from '@/components/LoginScreen';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { AlertsProvider } from '@/context/AlertsContext';
 import { AppProvider, useApp } from '@/context/AppContext';
 import { AdminPage } from '@/pages/AdminPage';
 import { DashboardPage } from '@/pages/DashboardPage';
@@ -48,7 +49,9 @@ export function App() {
   return (
     <TooltipProvider>
       <AppProvider>
-        <AppShell />
+        <AlertsProvider>
+          <AppShell />
+        </AlertsProvider>
       </AppProvider>
     </TooltipProvider>
   );

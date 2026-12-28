@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startAlertsWorker } from './alerts/worker.js';
 import { adminRouter } from './routes/admin.js';
+import { alertsRouter } from './routes/alerts.js';
 import { authRouter } from './routes/auth.js';
 import { examsRouter } from './routes/exams.js';
 import { filesRouter } from './routes/files.js';
@@ -37,13 +39,14 @@ app.use('/api/files', filesRouter);
 app.use('/api/submissions', submissionsRouter);
 app.use('/api/people', peopleRouter);
 app.use('/api/admin', adminRouter);
+app.use('/api/alerts', alertsRouter);
 
 // Serve built PWA frontend in production mode
 const distDir = path.resolve(__dirname, '../../dist');
 if (process.env.NODE_ENV === 'production' && fs.existsSync(distDir)) {
   app.use(express.static(distDir));
   app.use((req, res, next) => {
-    if (req.method !== 'GET' || req.path.startsWith('/api/')) {
+    if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/assets/')) {
       next();
       return;
     }
@@ -60,6 +63,8 @@ function getLanIp(): string | null {
   }
   return null;
 }
+
+startAlertsWorker();
 
 app.listen(PORT, HOST, () => {
   const lan = getLanIp();

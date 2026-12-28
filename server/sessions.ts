@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Request, Response } from 'express';
-import type { StoredCertificate, UserSessionInfo } from '../shared/types.js';
+import type { ExamWatch, StoredCertificate, UserSessionInfo } from '../shared/types.js';
 import { fetchIsHtml, SessionExpiredError } from './isClient.js';
 import { parseMojeStudium } from './parsers/auth.js';
 
@@ -48,6 +48,7 @@ export interface ProxySession {
   demoState?: {
     registeredIds: Set<string>;
     certificates?: StoredCertificate[];
+    watches?: ExamWatch[];
   };
   lastAccessedAt: number;
   lastKeepAliveAt: number;
@@ -88,7 +89,12 @@ function getEncryptionKey(): Buffer {
   }
 }
 
-export function sealSessionToken(payload: PersistedTokenPayload): string {
+/** Stable 32-byte key for another purpose, derived from the same server secret. */
+export function deriveKey(purpose: string): Buffer {
+  return Buffer.from(crypto.hkdfSync('sha256', getEncryptionKey(), Buffer.alloc(0), purpose, 32));
+}
+
+export function sealJson(payload: unknown): string {
   const key = getEncryptionKey();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
@@ -98,7 +104,7 @@ export function sealSessionToken(payload: PersistedTokenPayload): string {
   return Buffer.concat([iv, tag, ciphertext]).toString('base64url');
 }
 
-export function unsealSessionToken(token: string): PersistedTokenPayload | null {
+export function unsealJson<T>(token: string): T | null {
   try {
     const raw = Buffer.from(token, 'base64url');
     if (raw.length < 29) return null;
@@ -108,12 +114,19 @@ export function unsealSessionToken(token: string): PersistedTokenPayload | null 
     const decipher = crypto.createDecipheriv('aes-256-gcm', getEncryptionKey(), iv);
     decipher.setAuthTag(tag);
     const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
-    const parsed = JSON.parse(plaintext) as PersistedTokenPayload;
-    if (!parsed || typeof parsed.id !== 'string') return null;
-    return parsed;
+    return JSON.parse(plaintext) as T;
   } catch {
     return null;
   }
+}
+
+export function sealSessionToken(payload: PersistedTokenPayload): string {
+  return sealJson(payload);
+}
+
+export function unsealSessionToken(token: string): PersistedTokenPayload | null {
+  const parsed = unsealJson<PersistedTokenPayload>(token);
+  return parsed && typeof parsed.id === 'string' ? parsed : null;
 }
 
 // Periodic cleanup & IS keep-alive heartbeat so UISAuth stays warm while server is alive
@@ -141,16 +154,19 @@ setInterval(() => {
   }
 }, 1000 * 60 * 5).unref();
 
-export function createSession(opts: {
+interface SessionOptions {
   id?: string;
   uisAuth?: string;
   demo?: boolean;
   loginHint?: string;
   activeStudiumId?: string | null;
   activeObdobiId?: string | null;
-} = {}): ProxySession {
+}
+
+/** Builds a session that no browser cookie can resolve to (used by the background watcher). */
+export function createDetachedSession(opts: SessionOptions = {}): ProxySession {
   const id = opts.id ?? crypto.randomBytes(20).toString('hex');
-  const session: ProxySession = {
+  return {
     id,
     demo: Boolean(opts.demo),
     uisAuth: opts.uisAuth ?? '',
@@ -166,7 +182,11 @@ export function createSession(opts: {
     lastKeepAliveAt: Date.now(),
     lastPrefetchAt: 0,
   };
-  sessions.set(id, session);
+}
+
+export function createSession(opts: SessionOptions = {}): ProxySession {
+  const session = createDetachedSession(opts);
+  sessions.set(session.id, session);
   return session;
 }
 

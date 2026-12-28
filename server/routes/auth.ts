@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type { LoginResponse } from '../../shared/types.js';
+import { adoptLogin, saveAlerts, touchRecord } from '../alerts/store.js';
 import { getDemoUser } from '../demoData.js';
 import { fetchIsHtml, loginToIs, SessionExpiredError } from '../isClient.js';
 import { parseMojeStudium } from '../parsers/auth.js';
@@ -29,6 +30,7 @@ authRouter.get('/me', async (req, res) => {
 
   try {
     const user = await ensureSessionUser(session);
+    touchRecord(session, user.personId);
     setSessionCookie(res, session);
     warmSessionCaches(session);
     res.json(user);
@@ -69,6 +71,8 @@ authRouter.post('/login', async (req, res) => {
         existing.user = user;
         existing.activeStudiumId = user.activeStudy.studiumId;
         existing.activeObdobiId = user.activeStudy.obdobiId;
+        adoptLogin(existing, user.personId);
+        saveAlerts();
         setSessionCookie(res, existing);
         warmSessionCaches(existing);
         const payload: LoginResponse = { status: 'ok', user };
@@ -139,6 +143,8 @@ authRouter.post('/login', async (req, res) => {
     sess.user = user;
     sess.activeStudiumId = user.activeStudy.studiumId;
     sess.activeObdobiId = user.activeStudy.obdobiId;
+    adoptLogin(sess, user.personId);
+    saveAlerts();
     setSessionCookie(res, sess);
     warmSessionCaches(sess);
 
@@ -166,6 +172,8 @@ authRouter.post('/cookie', async (req, res) => {
     sess.user = user;
     sess.activeStudiumId = user.activeStudy.studiumId;
     sess.activeObdobiId = user.activeStudy.obdobiId;
+    adoptLogin(sess, user.personId);
+    saveAlerts();
     setSessionCookie(res, sess);
     warmSessionCaches(sess);
     res.json({ status: 'ok', user } satisfies LoginResponse);
@@ -208,6 +216,8 @@ authRouter.post('/study', async (req, res) => {
     activeStudy: { ...match, obdobiId: session.activeObdobiId || match.obdobiId },
   };
   invalidateCache(session);
+  adoptLogin(session, user.personId);
+  saveAlerts();
   setSessionCookie(res, session);
   res.json(session.user);
 });

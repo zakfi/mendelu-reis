@@ -115,7 +115,9 @@ export function parseCzechDateTime(raw: string | null | undefined): string | nul
   const text = norm(raw);
   const date = parseCzechDate(text);
   if (!date) return null;
-  const tm = text.match(/(\d{1,2})[:.](\d{2})/);
+  // Strip the date first, otherwise "16.12." itself matches the HH.MM pattern
+  const rest = text.replace(/^.*?\d{1,2}\.\s*\d{1,2}\.\s*\d{4}/, '');
+  const tm = rest.match(/(\d{1,2})[:.](\d{2})/);
   if (!tm) return `${date}T00:00`;
   return `${date}T${tm[1].padStart(2, '0')}:${tm[2]}`;
 }

@@ -586,3 +586,35 @@ export interface AcademicTimelinePayload {
   milestones: AcademicMilestone[];
   isUrl: string;
 }
+
+// ---------- Alerts (Hlídač zkoušek a upozornění) ----------
+
+export interface AlertPrefs {
+  /** Submission deadlines, registration/unregistration closing, exam tomorrow */
+  deadlines: boolean;
+  /** New grades and continuous assessment points */
+  grades: boolean;
+}
+
+export interface ExamWatch {
+  id: string;
+  /** null = the subject has no term yet, watch for the first one */
+  termId: string | null;
+  code: string;
+  subject: string;
+  dateRaw: string;
+}
+
+export interface AlertsStatus {
+  /** Server holds a subscription for this student (on any device) */
+  enabled: boolean;
+  demo: boolean;
+  vapidPublicKey: string;
+  /** false = server may sleep and forget, so background checks are best-effort only */
+  reliable: boolean;
+  /** IS signed the background session out; student has to sign in again */
+  expired: boolean;
+  lastCheckedAt: string | null;
+  prefs: AlertPrefs;
+  watches: ExamWatch[];
+}

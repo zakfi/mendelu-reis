@@ -36,8 +36,14 @@ import {
 } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
+import { NowCard } from '@/components/NowCard';
 import { useApp } from '@/context/AppContext';
+import { useReconnect } from '@/lib/connection';
 import { cacheScope, readSwr, writeSwr } from '@/lib/swrCache';
+
+function toIsoDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 export function DashboardPage() {
   const {
@@ -103,7 +109,9 @@ export function DashboardPage() {
     loadAll(false);
   }, [scope]);
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  useReconnect(() => loadAll(false));
+
+  const todayIso = toIsoDate(new Date());
 
   const upcomingLessons = useMemo(() => {
     const all = schedule?.events ?? [];
@@ -146,6 +154,16 @@ export function DashboardPage() {
           </Button>
         </div>
       </div>
+
+      {schedule || exams ? (
+        <NowCard
+          events={schedule?.events ?? []}
+          exams={exams?.registered ?? []}
+          submissions={submissions?.open ?? []}
+        />
+      ) : (
+        <Skeleton className="h-44 w-full rounded-4xl" />
+      )}
 
       {/* Portal Alerts */}
       {extras && extras.alerts.length > 0 && (

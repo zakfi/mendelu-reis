@@ -37,3 +37,11 @@ pnpm start
 pnpm typecheck
 pnpm test
 ```
+
+## Upozornění a hlídač zkoušek
+
+Server na pozadí kontroluje IS pro studenty, kteří si upozornění zapnuli, a posílá Web Push. Do ISu jen čte, na termíny nikdy sám nepřihlašuje.
+
+- Zkoušky každých 5 minut (jen když student něco hlídá), termíny každých 30 minut a známky každou hodinu, obojí mezi 7. a 22. hodinou.
+- Data včetně přihlášení do ISu jsou v jednom souboru zašifrovaném přes `SESSION_SECRET`. Po vypnutí na posledním zařízení se záznam smaže.
+- Pro spolehlivý provoz potřebuje server, který neusíná, a trvalý disk: nastav `ALERTS_DATA_DIR` na složku na něm. Bez toho appka uživatele upozorní, že se na hlídání nemá spoléhat, a po restartu si nastavení obnoví z prohlížeče.

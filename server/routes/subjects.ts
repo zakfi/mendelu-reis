@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type {
+  ContinuousSheet,
   PeriodOption,
   RegistrationPreviewPayload,
   StudyPlanPayload,
@@ -67,6 +68,21 @@ async function fetchListLinksShared(
     setCached(session, key, parsed, SUBJECTS_TTL);
     return parsed;
   });
+}
+
+export async function fetchContinuousForSession(
+  session: ProxySession,
+  subjectId: string
+): Promise<ContinuousSheet[]> {
+  const params = [
+    session.activeStudiumId ? `studium=${encodeURIComponent(session.activeStudiumId)}` : '',
+    session.activeObdobiId ? `obdobi=${encodeURIComponent(session.activeObdobiId)}` : '',
+    `predmet=${encodeURIComponent(subjectId)}`,
+    'prubezne=1',
+  ].filter(Boolean);
+  return parseContinuousAssessment(
+    await fetchIsHtml(`/auth/student/list.pl?${params.join(';')}`, session.uisAuth)
+  );
 }
 
 export async function fetchSubjectsForSession(
