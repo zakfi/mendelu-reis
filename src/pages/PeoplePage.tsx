@@ -19,6 +19,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useApp } from '@/context/AppContext';
+import { nameInitial } from '@/lib/utils';
 
 export function PeoplePage() {
   const { selectedPersonId, clearSelectedPerson, pushToast } = useApp();
@@ -118,7 +119,7 @@ export function PeoplePage() {
                     <Avatar size="lg">
                       {p.photoUrl && <AvatarImage src={p.photoUrl} alt={p.name} />}
                       <AvatarFallback className="bg-primary/15 text-primary font-semibold">
-                        {p.name.slice(0, 1).toUpperCase()}
+                        {nameInitial(p.name)}
                       </AvatarFallback>
                     </Avatar>
                     <div className="min-w-0 flex-1">
@@ -157,7 +158,7 @@ export function PeoplePage() {
                 <Avatar size="lg" className="size-12">
                   {profile.photoUrl && <AvatarImage src={profile.photoUrl} alt={profile.name} />}
                   <AvatarFallback className="bg-primary/15 text-primary text-base font-semibold">
-                    {profile.name.slice(0, 1).toUpperCase()}
+                    {nameInitial(profile.name)}
                   </AvatarFallback>
                 </Avatar>
                 <div className="min-w-0 space-y-0.5">

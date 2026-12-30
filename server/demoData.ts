@@ -1137,10 +1137,10 @@ export function getDemoStudyPlan(): StudyPlanPayload {
     blocks: [
       {
         id: 'b_mand',
-        title: 'Skupina předmětů povinných',
+        title: 'Povinné předměty',
         category: 'mandatory',
         fulfilled: false,
-        statusText: 'NESPLNĚNA — probíhá studium',
+        statusText: 'Chybí 3 předměty',
         creditsAcquired: 54,
         creditsRequired: 132,
         items: [
@@ -1188,10 +1188,10 @@ export function getDemoStudyPlan(): StudyPlanPayload {
       },
       {
         id: 'b_elec',
-        title: 'Skupina předmětů povinně volitelných (min. 30 kr.)',
+        title: 'Povinně volitelné předměty (min. 30 kr.)',
         category: 'elective_group',
         fulfilled: false,
-        statusText: 'Získáno 14 / 30 kr.',
+        statusText: 'Chybí 16 kreditů',
         creditsAcquired: 14,
         creditsRequired: 30,
         items: [
@@ -1212,7 +1212,7 @@ export function getDemoStudyPlan(): StudyPlanPayload {
         title: 'Volitelné předměty za celé studium (min. 18 kr.)',
         category: 'optional',
         fulfilled: false,
-        statusText: 'Získáno 6 / 18 kr.',
+        statusText: 'Chybí 12 kreditů',
         creditsAcquired: 6,
         creditsRequired: 18,
         items: [

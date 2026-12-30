@@ -30,6 +30,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useApp } from '@/context/AppContext';
 import { useReconnect } from '@/lib/connection';
 import { cacheScope, readSwr, writeSwr } from '@/lib/swrCache';
+import { formatIsoDate } from '@/lib/utils';
 
 const DAY_NAMES = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'];
 const DAY_FULL = ['Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota', 'Neděle'];
@@ -300,7 +301,7 @@ export function SchedulePage() {
               <span className="size-2.5 rounded-full bg-primary shrink-0 animate-pulse" />
               <div className="min-w-0">
                 <div className="text-xs font-medium text-primary">
-                  Nejbližší událost · {nextEvent.date === todayIso ? 'Dnes' : nextEvent.date}
+                  Nejbližší událost · {nextEvent.date === todayIso ? 'Dnes' : formatIsoDate(nextEvent.date)}
                 </div>
                 <div className="font-medium truncate">
                   {nextEvent.subjectCode && (
@@ -556,7 +557,7 @@ export function SchedulePage() {
                       className="h-auto flex-col items-start p-3.5 rounded-2xl text-left whitespace-normal"
                     >
                       <span className="font-mono text-xs text-primary">
-                        {ev.date} · {ev.startTime}–{ev.endTime}
+                        {formatIsoDate(ev.date)} · {ev.startTime}–{ev.endTime}
                       </span>
                       <span className="font-medium text-sm">{ev.subjectName}</span>
                       <span className="text-xs text-muted-foreground">
@@ -611,7 +612,7 @@ export function SchedulePage() {
                 <div className="rounded-2xl border divide-y text-sm">
                   <div className="p-3.5 flex items-center gap-3">
                     <Calendar className="size-4 text-primary shrink-0" />
-                    <span>{selectedEvent.date}</span>
+                    <span>{formatIsoDate(selectedEvent.date)}</span>
                   </div>
                   <div className="p-3.5 flex items-center gap-3">
                     <Clock className="size-4 text-primary shrink-0" />

@@ -220,7 +220,7 @@ export function DashboardPage() {
             <CardContent className="space-y-1">
               <Progress value={creditPct} />
               <div className="text-[11px] text-muted-foreground tabular-nums">
-                Průměr období: {stats?.periodAverage !== null && stats?.periodAverage !== undefined ? stats.periodAverage.toFixed(2) : '—'}
+                Průměr období: {stats?.periodAverage !== null && stats?.periodAverage !== undefined ? stats.periodAverage.toFixed(2).replace('.', ',') : '—'}
               </div>
             </CardContent>
           )}

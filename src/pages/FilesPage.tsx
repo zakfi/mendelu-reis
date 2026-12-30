@@ -30,6 +30,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { type FilesSubTab, useApp } from '@/context/AppContext';
 import { cacheScope, readSwr, writeSwr } from '@/lib/swrCache';
+import { formatIsoDate } from '@/lib/utils';
 
 function fileIcon(mime: string) {
   if (mime === 'pdf') return <FileText className="size-4 text-destructive" />;
@@ -415,8 +416,8 @@ export function FilesPage() {
                             )}
                             <div className="text-xs text-muted-foreground flex items-center gap-3 flex-wrap pt-0.5">
                               {f.author && <span>{f.author}</span>}
-                              {(f.modified || f.date) && (
-                                <span className="font-mono tabular-nums">{f.modified || f.date}</span>
+                              {(f.modified ?? f.date) && (
+                                <span className="font-mono tabular-nums">{formatIsoDate((f.modified ?? f.date)!)}</span>
                               )}
                             </div>
                           </div>

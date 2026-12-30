@@ -9,6 +9,8 @@ import type {
 } from '../../shared/types.js';
 import { IS_ORIGIN } from '../isClient.js';
 import {
+  type CheerioDoc,
+  type CheerioEl,
   cellAt,
   iconSysIds,
   loadHtml,
@@ -21,13 +23,14 @@ import {
 
 function classifyPlanStatus(raw: string, sysIds: string[]): PlanItemStatus {
   const t = raw.toLowerCase();
+  // The negative forms contain the positive ones ("nesplněno", "nezapsáno"), so they go first
+  if (/nesplněno/i.test(t)) return 'unfulfilled';
+  if (/nezapsáno/i.test(t)) return 'unregistered';
   if (sysIds.some((s) => s.includes('stav-splneno')) || /splněno|uznáno/i.test(t)) {
     return 'fulfilled';
   }
   if (/zapsáno|studuje/i.test(t)) return 'enrolled';
-  if (sysIds.some((s) => s.includes('stav-nesplneno')) || /nesplněno/i.test(t)) {
-    return 'unfulfilled';
-  }
+  if (sysIds.some((s) => s.includes('stav-nesplneno'))) return 'unfulfilled';
   return 'unregistered';
 }
 
@@ -38,6 +41,49 @@ function classifyBlockCategory(title: string): StudyPlanBlock['category'] {
   if (t.includes('povinn')) return 'mandatory';
   if (t.includes('semestr')) return 'semester';
   return 'other';
+}
+
+const SECTION_HEADING =
+  /^\d+\.\s*semestr|^Skupiny předmětů pro celý plán|^Volitelné předměty za celé období/i;
+
+/** Maps each table to the nearest section heading above it, however deep either of them is nested. */
+function sectionHeadings($: CheerioDoc): Map<unknown, string> {
+  const byTable = new Map<unknown, string>();
+  let current = '';
+  const walk = (parent: CheerioEl) => {
+    parent.contents().each((_, node) => {
+      const $node = $(node);
+      if ($node.is('table')) {
+        byTable.set(node, current);
+      }
+      if (!$node.find('table').length) {
+        if ($node.is('table')) return;
+        const text = norm($node.text());
+        if (text.length < 120 && SECTION_HEADING.test(text)) {
+          current = text;
+          return;
+        }
+      }
+      walk($node);
+    });
+  };
+  walk($('body'));
+  return byTable;
+}
+
+/** "Skupina předmětů povinně volitelných (min. 30 kr.) – NESPLNĚNA" -> "Povinně volitelné předměty (min. 30 kr.)" */
+function groupTitle(rowText: string): string {
+  const name = rowText.replace(/\s*[–—-]?\s*(?:NE)?SPLNĚN[AO].*$/i, '').replace(/\s*[–—-]\s*$/, '');
+  return name
+    .replace(/^Skupina předmětů povinně volitelných/i, 'Povinně volitelné předměty')
+    .replace(/^Skupina předmětů povinných/i, 'Povinné předměty')
+    .replace(/^Skupina předmětů volitelných/i, 'Volitelné předměty');
+}
+
+/** "NESPLNĚNA chybí 1 předmět" -> "Chybí 1 předmět"; a bare status is already shown by the badge. */
+function groupStatus(rowText: string): string {
+  const detail = norm(rowText.match(/(?:NE)?SPLNĚN[AO]\s*[,:–—-]?\s*(.*)$/i)?.[1]);
+  return detail.charAt(0).toUpperCase() + detail.slice(1);
 }
 
 /**
@@ -67,6 +113,8 @@ export function parseStudyPlan(html: string, studiumId: string, obdobiId: string
 
   const warnings: string[] = [];
   root.find('[data-sysid*="nesplneno"]').each((_, icon) => {
+    // Rows of the plan tables are shown as blocks below, only the summary lines belong here
+    if ($(icon).closest('table').find('th, td').filter((__, c) => /^Kód$/i.test(norm($(c).text()))).length) return;
     const line = norm($(icon).closest('tr, div, li, p').text());
     if (line && line.length < 220 && !warnings.includes(line) && !/Kód\s+Název/i.test(line)) {
       warnings.push(line);
@@ -75,7 +123,17 @@ export function parseStudyPlan(html: string, studiumId: string, obdobiId: string
 
   const blocks: StudyPlanBlock[] = [];
   const tables = readTables($);
+  const headings = sectionHeadings($);
   let blockIdx = 0;
+
+  const pushBlock = (block: StudyPlanBlock, statusFromIs: boolean) => {
+    if (block.items.length === 0) return;
+    block.creditsAcquired = block.items
+      .filter((i) => i.status === 'fulfilled')
+      .reduce((acc, i) => acc + (i.credits ?? 0), 0);
+    if (!statusFromIs) block.fulfilled = block.items.every((i) => i.status === 'fulfilled');
+    blocks.push(block);
+  };
 
   for (const tbl of tables) {
     const colCode = tbl.col('Kód');
@@ -87,25 +145,13 @@ export function parseStudyPlan(html: string, studiumId: string, obdobiId: string
     const colEnrolled = tbl.colMatching(/Zapsáno/i);
     const colStatus = tbl.colMatching(/Stav/i);
 
-    // Find heading preceding this table
-    let heading = '';
-    let prev = tbl.el.prev();
-    let hops = 0;
-    while (prev.length && hops < 6) {
-      const txt = norm(prev.text());
-      if (txt && txt.length > 2 && txt.length < 180) {
-        heading = txt;
-        break;
-      }
-      prev = prev.prev();
-      hops++;
-    }
-
+    let heading = headings.get(tbl.el.get(0)) ?? '';
+    let statusFromIs = false;
     let currentBlock: StudyPlanBlock = {
       id: `plan_block_${blockIdx++}`,
-      title: heading || `Blok studijního plánu ${blockIdx}`,
+      title: heading || 'Předměty studijního plánu',
       category: classifyBlockCategory(heading),
-      fulfilled: /\bsplněna\b|\bsplněno\b/i.test(heading) && !/nesplněn/i.test(heading),
+      fulfilled: false,
       statusText: '',
       creditsAcquired: null,
       creditsRequired: null,
@@ -128,18 +174,18 @@ export function parseStudyPlan(html: string, studiumId: string, obdobiId: string
         cells.length <= 2 ||
         /^Skupina předmětů|^Doporučený|^Volitelné předměty/i.test(rowText)
       ) {
-        if (currentBlock.items.length > 0) {
-          blocks.push(currentBlock);
-        }
+        pushBlock(currentBlock, statusFromIs);
+        const isHeading = SECTION_HEADING.test(rowText);
+        if (isHeading) heading = rowText;
+        const group = groupTitle(rowText);
         const minKr = rowText.match(/min\.?\s*(\d+)\s*kr/i);
-        const isFulfilled = /\bsplněna\b|\bsplněno\b/i.test(rowText) && !/nesplněn/i.test(rowText);
-        const statusPart = rowText.match(/(?:–|-)\s*(.+)$/)?.[1] ?? '';
+        statusFromIs = /splněn[ao]/i.test(rowText);
         currentBlock = {
           id: `plan_block_${blockIdx++}`,
-          title: heading ? `${heading} — ${rowText.split(/–|SPLNĚN|NESPLNĚN/i)[0].trim()}` : rowText,
-          category: classifyBlockCategory(rowText || heading),
-          fulfilled: isFulfilled,
-          statusText: norm(statusPart),
+          title: heading && !isHeading ? `${heading} · ${group}` : group,
+          category: classifyBlockCategory(rowText),
+          fulfilled: statusFromIs && !/nesplněn/i.test(rowText),
+          statusText: groupStatus(rowText),
           creditsAcquired: null,
           creditsRequired: minKr ? Number(minKr[1]) : null,
           items: [],
@@ -173,17 +219,7 @@ export function parseStudyPlan(html: string, studiumId: string, obdobiId: string
       currentBlock.items.push(item);
     });
 
-    if (currentBlock.items.length > 0) {
-      // Compute acquired credits inside block
-      const sumAcq = currentBlock.items
-        .filter((i) => i.status === 'fulfilled')
-        .reduce((acc, i) => acc + (i.credits ?? 0), 0);
-      currentBlock.creditsAcquired = sumAcq;
-      if (!currentBlock.fulfilled && currentBlock.items.every((i) => i.status === 'fulfilled')) {
-        currentBlock.fulfilled = true;
-      }
-      blocks.push(currentBlock);
-    }
+    pushBlock(currentBlock, statusFromIs);
   }
 
   const qs = [

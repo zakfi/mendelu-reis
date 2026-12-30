@@ -412,7 +412,7 @@ export function AdminPage() {
                       >
                         <span className="font-medium">{fc.code}</span>
                         <span className="text-xs font-mono text-muted-foreground tabular-nums">
-                          {fc.from} {fc.to ? `– ${fc.to}` : ''}
+                          {/\d/.test(fc.to) ? `${fc.from} – ${fc.to}` : `od ${fc.from}`}
                         </span>
                       </div>
                     ))

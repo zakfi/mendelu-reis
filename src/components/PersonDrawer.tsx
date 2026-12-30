@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useApp } from '@/context/AppContext';
+import { nameInitial } from '@/lib/utils';
 
 export function PersonDrawer() {
   const { drawerPersonId, closePersonDrawer, pushToast } = useApp();
@@ -66,7 +67,7 @@ export function PersonDrawer() {
                 <Avatar size="lg" className="size-14">
                   {profile.photoUrl && <AvatarImage src={profile.photoUrl} alt={profile.name} />}
                   <AvatarFallback className="bg-primary/15 text-primary text-lg font-semibold">
-                    {profile.name.slice(0, 1).toUpperCase()}
+                    {nameInitial(profile.name)}
                   </AvatarFallback>
                 </Avatar>
                 <div className="min-w-0 space-y-0.5">

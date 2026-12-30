@@ -19,6 +19,7 @@ import {
 import type {
   RegistrationPreviewPayload,
   StudyPlanPayload,
+  StudyPlanSubject,
   SubjectDetailPayload,
   SubjectPassRateBadge,
   SubjectPassRatesMap,
@@ -69,10 +70,19 @@ import { cacheScope, readSwr, writeSwr } from '@/lib/swrCache';
 
 type DetailTab = 'continuous' | 'tests' | 'syllabus' | 'passrate';
 
+/** "SPLNĚNO (16.12.2024)" -> "Splněno 16.12.2024", "NESPLNĚNO (1. O.)" -> "Nesplněno (1. O.)" */
+function planStatusLabel(item: StudyPlanSubject): string {
+  if (!item.statusRaw) return item.status === 'fulfilled' ? 'Splněno' : 'Nezapsáno';
+  return item.statusRaw
+    .replace(/^\p{Lu}{2,}/u, (word) => word.charAt(0) + word.slice(1).toLowerCase())
+    .replace(/\((\d{1,2}\.\s*\d{1,2}\.\s*\d{4})\)/, '$1');
+}
+
 function gradeBadgeVariant(grade: string | null, result: string) {
+  if (/nezapočteno|nesplněno|nevyhověl/i.test(result)) return 'destructive' as const;
   if (grade === 'A' || grade === 'B' || /započteno|splněno/i.test(result)) return 'default' as const;
   if (grade === 'C' || grade === 'D' || grade === 'E') return 'secondary' as const;
-  if (grade === 'F' || /nezapočteno|nevyhověl/i.test(result)) return 'destructive' as const;
+  if (grade === 'F') return 'destructive' as const;
   return 'outline' as const;
 }
 
@@ -525,7 +535,7 @@ export function SubjectsPage() {
                 <CardHeader>
                   <CardDescription>Studijní průměr</CardDescription>
                   <CardTitle className="text-2xl font-mono tabular-nums">
-                    {stats.periodAverage !== null ? stats.periodAverage.toFixed(2) : '—'}
+                    {stats.periodAverage !== null ? stats.periodAverage.toFixed(2).replace('.', ',') : '—'}
                   </CardTitle>
                 </CardHeader>
               </Card>
@@ -761,7 +771,7 @@ export function SubjectsPage() {
                       </Label>
                     </div>
                     <p className="text-[11px] text-muted-foreground">
-                      Celkem {plan.blocks.length} bloků v kontrolním plánu
+                      Počet skupin v plánu: {plan.blocks.length}
                     </p>
                   </CardContent>
                 </Card>
@@ -842,12 +852,7 @@ export function SubjectsPage() {
                                   }
                                   className="text-xs"
                                 >
-                                  {item.statusRaw ||
-                                    (item.status === 'fulfilled'
-                                      ? 'SPLNĚNO'
-                                      : item.status === 'enrolled'
-                                        ? 'ZAPSÁNO'
-                                        : 'NEZAPSÁNO')}
+                                  {planStatusLabel(item)}
                                 </Badge>
                               </div>
                             </div>

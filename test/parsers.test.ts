@@ -524,4 +524,43 @@ describe('HTML parsers for IS MENDELU', () => {
     expect(timeline.milestones).toHaveLength(1);
     expect(timeline.milestones[0].startIso).toBe('2027-01-02');
   });
+
+  it('keeps inline IS scripts out of the study plan and names blocks by semester and group', () => {
+    const script = '<script><!--\n$(document).ready(function() { $("#tmtab_1").tm(); })\n//--></script>';
+    const head =
+      '<thead><tr class="zahlavi-int"><th>Kód</th><th>Název předmětu</th><th>Ukončení</th><th>Kredity</th><th>Zapsáno</th><th>Stav</th></tr></thead>';
+    const row = (code: string, status: string) =>
+      `<tr><td>${code}</td><td>Předmět ${code}${script}</td><td>zk</td><td>5</td><td></td><td>${status}</td></tr>`;
+    const plan = parseStudyPlan(
+      `<div id="stranka"><main>
+        <div><b>1. semestr</b> ZS 2024/2025</div>
+        <div>${script}<table id="tmtab_1">${head}<tbody>
+          <tr><td colspan="7">Skupina předmětů povinných - SPLNĚNA</td></tr>
+          ${row('A', 'SPLNĚNO (16.12.2024)')}
+        </tbody></table></div>
+        2. semestr LS 2024/2025<br>
+        ${script}<table id="tmtab_1">${head}<tbody>
+          <tr><td colspan="7">Skupina předmětů povinných - NESPLNĚNA chybí 1 předmět</td></tr>
+          ${row('B', 'SPLNĚNO (21.06.2025)')}${row('C', 'NESPLNĚNO (1. O.)')}${row('D', 'NEZAPSÁNO')}${row('E', 'ZAPSÁNO')}
+          <tr><td colspan="7">Skupina předmětů povinně volitelných (min. 30 kr.) – NESPLNĚNA</td></tr>
+          ${row('F', 'SPLNĚNO (21.06.2025)')}
+        </tbody></table>
+      </main></div>`,
+      '1',
+      '2'
+    );
+    expect(JSON.stringify(plan)).not.toMatch(/document|tmtab|<!--/);
+    expect(plan.blocks.map((b) => [b.title, b.fulfilled, b.statusText, b.creditsAcquired])).toEqual([
+      ['1. semestr ZS 2024/2025 · Povinné předměty', true, '', 5],
+      ['2. semestr LS 2024/2025 · Povinné předměty', false, 'Chybí 1 předmět', 5],
+      ['2. semestr LS 2024/2025 · Povinně volitelné předměty (min. 30 kr.)', false, '', 5],
+    ]);
+    expect(plan.blocks[0].items[0].name).toBe('Předmět A');
+    expect(plan.blocks[1].items.map((i) => i.status)).toEqual([
+      'fulfilled',
+      'unfulfilled',
+      'unregistered',
+      'enrolled',
+    ]);
+  });
 });

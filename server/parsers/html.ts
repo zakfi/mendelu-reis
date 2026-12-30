@@ -5,7 +5,10 @@ export type CheerioDoc = cheerio.CheerioAPI;
 export type CheerioEl = ReturnType<CheerioDoc>;
 
 export function loadHtml(html: string): CheerioDoc {
-  return cheerio.load(html);
+  const $ = cheerio.load(html);
+  // IS puts inline scripts right before and inside its tables, and .text() would return their source
+  $('script, style, template').remove();
+  return $;
 }
 
 export function norm(s: string | null | undefined): string {
